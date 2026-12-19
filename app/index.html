@@ -1,0 +1,1076 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>拍卖 __VIEWER_VERSION__ · 看屏助手</title>
+<style>
+:root{color-scheme:dark;--bg:#111113;--line:#424247;--dim:#c2c2c7;--mint:#6fefd3;--amber:#ffda35;--red:#ff8372;--rim:#080809;--font:"Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;--digits:"Segoe UI Black","Arial Black",var(--font)}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;color:#fbfbfb;min-height:100vh;font:14px/1.58 var(--font);font-variant-numeric:tabular-nums;background:radial-gradient(ellipse at 68% -12%,#4a46404d,transparent 60%),repeating-linear-gradient(128deg,#ffffff04 0 1px,transparent 1px 5px),#101012}
+main{width:min(100%,1110px);padding:24px 30px 60px;margin:auto}
+#changes{display:grid;gap:6px;margin:10px 0}
+#changes article{display:grid;gap:2px 12px;grid-template-columns:1fr auto;background:#212124;padding:9px 14px;border-radius:9px;border-left:3px solid #55555e}
+#changes article:first-child{background:#292b2d;border-color:var(--mint)}
+#changes article.pending{border-color:var(--amber)}
+#changes b{font-size:13px;color:var(--mint)}
+#changes .pending b{color:var(--amber)}
+#changes small{color:var(--dim);grid-column:1/-1}
+video{position:absolute;width:1px;height:1px;top:0;left:0;opacity:.001;pointer-events:none}
+header,.flex,.status,.toolbar,.settings,.readout,.card,.brand,.rank,.receipt{display:flex;align-items:center;gap:10px}
+.flex,.status,.readout,header,.receipt{justify-content:space-between;flex-wrap:wrap}
+header{margin:0 2px 20px}
+.brand{font-size:24px;letter-spacing:.3px;font-style:italic;font-weight:1000;-webkit-text-stroke:.6px;text-shadow:0 2px #000}
+.badge{display:grid;place-items:center;transform:rotate(-7deg);width:43px;height:43px;border-radius:50%;color:#0d0d0f;background:linear-gradient(#fff069,#ffc01d);border:3px solid #070708;box-shadow:0 1px 0 #888,inset 0 2px 0 #fff9b8}
+.badge svg{width:28px;height:28px}
+.place{display:inline-block;vertical-align:middle;color:#18181a;background:var(--amber);font:900 14px/1 var(--font);padding:5px 11px;transform:skew(-12deg);letter-spacing:0;-webkit-text-stroke:0;text-shadow:none}
+.pill{display:flex;gap:8px;align-items:center;color:#ddd;font-size:12px;font-weight:700}
+.pill:before{content:"";width:8px;height:8px;background:var(--amber);box-shadow:0 0 0 3px #ffdb3835;border-radius:50%}
+button,select{font:750 14px var(--font);color:#fff;background:linear-gradient(#36363a,#121214);border:2px solid #070708;box-shadow:0 1px 0 #555,inset 0 1px 0 #ffffff38;padding:9px 15px;border-radius:30px;cursor:pointer}
+button:disabled{cursor:default;opacity:.45}
+button:not(:disabled):hover,button:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+button:active:not(:disabled){transform:translateY(1px)}
+button#start,#feeFix{flex:1;color:#121213;background:linear-gradient(#ffed71,#ffc218)}
+select{min-width:0;flex:1;background-color:#18181a}
+option{background:#232326;color:#fff}
+.toolbar,.settings{margin-top:14px;flex-wrap:wrap}
+.settings label{display:flex;align-items:center;flex:1;white-space:nowrap;gap:9px}
+#stop,.down{color:var(--red)}
+h1,h2,p{margin:0}
+small,.tip,details,#game,#logLine,.below{font-size:13px;color:var(--dim)}
+.tip,details p,#logLine,#gameSummary{margin-top:9px;line-height:1.8}
+.warn,#logLine.warn{color:var(--amber)}
+section,details{padding:17px 20px;background:linear-gradient(145deg,#29292d,#1b1b1e);border:2px solid #050506;border-radius:17px;box-shadow:inset 0 1px 0 #ffffff29,0 1px 0 #46464a;margin-top:14px}
+#hero{padding:7px;position:relative;display:grid;gap:7px;grid-template-columns:minmax(0,39fr) minmax(0,61fr);border:2px solid #080808;border-radius:22px;background:linear-gradient(175deg,#c8c7c9,#757579 70%,#535355);box-shadow:inset 0 1px #fff,0 3px 0 #030304,0 8px 17px #0004}
+#hero:not(:has(#chart:not([hidden]))){grid-template-columns:1fr}
+#hero:has(#chart[hidden]) .decision{min-height:0}
+.decision,#chart,#archivePlot{background:linear-gradient(165deg,#272729,#121214);border-radius:15px;border:2px solid #08080a;padding:18px 20px;min-width:0;box-shadow:inset 0 2px 5px #0008,0 1px #fff4}
+.decision{position:relative;isolation:isolate;display:flex;flex-direction:column;justify-content:center;overflow:hidden}
+.decision:before{content:"";position:absolute;z-index:-1;inset:0;background:radial-gradient(#ffffff14 1px,transparent 1.5px) 1px 2px/6px 6px;mask-image:linear-gradient(-40deg,#000,transparent 70%)}
+.status{font-size:12px;color:var(--dim);font-weight:700}
+#stage{color:white;font-weight:850;font-style:italic;font-size:14px}
+#stage:before,h2:before,summary:before{content:"";display:inline-block;width:12px;height:13px;vertical-align:-1px;background:linear-gradient(to right,var(--amber) 35%,transparent 35% 55%,var(--amber) 55%);transform:skewX(-18deg);margin-right:8px}
+h1{font-size:clamp(25px,3.2vw,35px);line-height:1.22;font-style:italic;font-weight:1000;-webkit-text-stroke:.55px;margin:15px 0 10px;text-shadow:1px 3px #030306;overflow-wrap:anywhere}
+.go h1,.read h1{color:var(--amber)}.stop h1{color:var(--red)}
+#title:has(.quote){display:flex;align-items:center;gap:13px;line-height:1}
+.quote{font:italic 1000 clamp(40px,5.6vw,62px)/1 var(--digits);color:var(--amber);letter-spacing:-2px;-webkit-text-stroke:1.1px}
+.quote em{font:italic 1000 22px var(--font);margin-left:5px}
+.bidLabel{background:var(--amber);transform:skew(-12deg);display:inline-block;color:#0c0c0d;font:900 17px var(--font);padding:4px 11px;text-shadow:none}
+.reason{font-weight:650;color:#e6e6e6}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:16px 0 6px;padding:13px 0;border-block:1px dashed #505055}
+.stats b{font-size:19px;display:block;font-weight:900;white-space:nowrap}
+#skill,#evidence,#game{font-size:13px;color:#e0e0e5;margin-top:7px}
+#skill small{display:block}#evidence{color:#8de8d7}#evidence.gold{color:var(--amber)}
+#feeFix{margin-top:10px}
+#chart{display:flex;flex-direction:column;justify-content:center;gap:5px}
+h2,summary{font-size:17px;color:#fff;font-weight:900;font-style:italic;-webkit-text-stroke:.22px}
+h2 small{font-size:12px;font-style:normal;font-weight:500;margin-left:5px;-webkit-text-stroke:0}
+.range{color:#fff;display:flex;align-items:center;gap:7px;font-weight:850}
+.range:before{content:"";height:13px;border-right:2px dashed #eee}
+.plots{margin:13px 5px 0 37px;position:relative;height:148px;display:flex;align-items:stretch;isolation:isolate;border-bottom:1px solid #646467}
+.line{left:0;right:0;position:absolute;border-top:1px dashed #47474b;z-index:-1}
+.line b,.tick{font:650 11px var(--font);color:var(--dim);position:absolute;white-space:nowrap}
+.line b{top:-9px;right:calc(100% + 5px)}
+.tick{bottom:-22px;transform:translateX(-50%);pointer-events:none}
+.plots .bar{display:flex;position:relative;align-items:end;flex:1;min-width:0;padding:0 2px;background:none;border:none;box-shadow:none;border-radius:4px}
+.bar span{display:block;width:100%;background:linear-gradient(#ffe96a,#e9981d);border-radius:4px 4px 0 0;box-shadow:inset 0 2px 0 #ffffff45;pointer-events:none}
+.bar.win span{background:linear-gradient(#8cffe3,#209583)}
+.bar.under span{background:linear-gradient(#acafbd,#656572)}
+.plots .bar:hover,.plots .bar:focus-visible{background:#ffffff1f;outline:0}
+.bar:is(:hover,:focus-visible) span{background:#fff}
+.guide{height:100%;position:absolute;pointer-events:none;border-left:2px dashed #fff;filter:drop-shadow(0 0 1px #111)}
+.guide:before{content:"";position:absolute;left:-6px;top:-4px;clip-path:polygon(0 0,100% 0,50% 100%);background:#fff;width:10px;height:7px}
+.guide.interval{height:92%;bottom:0;border-left:1px solid #bcc5d1;filter:none}.guide.interval:before{display:none}
+.guide.cost{border-left:2px solid var(--amber)}.guide.cost:before{background:var(--amber)}
+.readout{background:#0b0b0e;border:1px solid #363639;padding:7px 12px;margin-top:25px;border-radius:10px;font-weight:650;color:#ddd;font-size:13px}
+.readout b{color:var(--amber);font-size:16px}
+.risk{font-size:13px;color:var(--amber);font-weight:700;margin-top:2px}
+.risk b,.up{color:var(--mint)}
+#analysis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:14px}
+#analysis article{border-radius:13px;padding:13px 18px;background:linear-gradient(#303034,#19191b);border:2px solid #08080a;box-shadow:inset 0 1px #ffffff26,0 1px #49494d}
+#analysis b{display:block;font-family:var(--digits);font-size:clamp(17px,2.5vw,27px);font-style:italic;line-height:1.36}
+#analysis .chosen{border-color:var(--amber)}
+.card{border-radius:11px;padding:12px 14px;background:linear-gradient(#343439,#1e1e21);border:2px solid #0a0a0b;box-shadow:inset 0 1px 0 #ffffff26;margin-top:8px}
+.card i{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:#101012;color:white;font:italic 900 20px var(--digits);border:2px solid #656568;flex-shrink:0}
+.card strong{display:block;font-size:15px}.card b{margin-left:auto;white-space:nowrap}.card small{display:block}
+.card.chosen{border-color:var(--amber)}.chosen i{background:var(--amber);color:#181819;border-color:#fff4aa}
+#logbook,#guide,details{padding:13px 18px}
+summary{cursor:pointer;list-style:none;font-size:15px;display:flex;align-items:center}summary::-webkit-details-marker{display:none}
+summary:after{content:"";width:7px;height:7px;border:solid #eee;border-width:0 2px 2px 0;transform:rotate(45deg);margin-left:auto;margin-right:5px}details[open]>summary:after{transform:rotate(225deg)}
+#timeline{max-height:480px;overflow:auto;margin-top:12px;scrollbar-color:#76767a #18181b}
+#timeline article{padding:12px;border-top:1px solid var(--line)}
+#timeline strong{display:block;margin:3px 0;font-size:15px;color:white}#timeline p{margin:3px 0}#timeline button{float:right;padding:5px 11px;font-size:12px}
+#timeline article.selected{border-left:4px solid var(--amber);background:#38352c}
+#archivePlot{margin-top:14px}#archivePlot .plots{height:104px}#archivePlot>div:not(.plots){margin-top:7px}#archivePlot .readout{margin-top:30px!important}
+#logLine{color:var(--dim);margin:12px 6px 0;font-size:12px}
+#facts{display:grid;gap:6px}#facts span{display:block;padding:6px 10px;border-radius:7px;background:#111113}
+#facts span.note{color:var(--dim);background:none;padding:0 4px}
+#mini{padding:0;background:#111113}#mini #hero{display:block;padding:4px;border-radius:0}#mini .decision,#mini #chart{padding:8px 11px;border-radius:9px}
+#mini #chart{margin-top:4px}#mini .stats{margin:6px 0;padding:6px 0}#mini .stats b{font-size:15px}
+#mini h1{font-size:22px;margin:6px 0}#mini .quote{font-size:32px}#mini .plots{height:clamp(54px,100vh - 415px,128px)}
+#mini .readout{margin-top:21px;padding:3px 8px}#mini .readout b,#mini #chart small,#mini .risk,#mini .reason,#mini #skill,#mini #evidence{font-size:12px}
+#mini>button{margin:4px;padding:4px 12px;font-size:12px}
+@media(max-width:880px){#hero{grid-template-columns:minmax(0,1fr)}.plots{height:136px}main{max-width:720px;padding:18px}.quote{font-size:42px}}
+@media(max-width:550px){main{padding:12px 9px 36px}.brand{font-size:20px}.pill{font-size:11px}header{margin-bottom:10px}.badge{width:34px;height:34px}.badge svg{width:22px;height:22px}.place{font-size:12px}.decision,#chart,section,#logbook,details{padding:12px}.stats{margin:9px 0;padding:7px 0}.stats b{font-size:15px}.card{padding:8px;flex-wrap:wrap}.card i{width:28px;height:28px}.card>div{flex:1;min-width:140px}.card b{font-size:12px}.readout,.readout b,.risk,small,.tip{font-size:12px}.readout{padding:6px 8px;gap:4px}.plots .bar{padding:0 1px}#analysis{gap:4px}#analysis article{padding:8px 6px}#analysis small{font-size:11px}#analysis b{font-size:15px}.tick{font-size:10px}#hero{padding:5px}.flex,.status{gap:6px}#games{flex-basis:72%}#logbook button{padding:6px 10px}}
+#mapPanel{display:grid;grid-template-columns:242px minmax(0,1fr);align-items:center;gap:20px}
+#mapPanel[hidden],#gapbox[hidden]{display:none!important}
+#mapPanel:not(:has(.board)){display:block}
+#mapPanel #gapbox{background:none;border:0;box-shadow:none;border-radius:0;padding:0;margin:0}
+#mapPanel h2{display:flex;align-items:center;gap:2px}
+#mapPanel #gapstat{line-height:1.78}
+#mapPanel .legend{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:12px 0}
+.legend span{display:inline-flex;gap:6px;align-items:center;color:#eee;font-size:13px;font-weight:700;background:#101012;padding:4px 10px 4px 4px;border-radius:8px}
+.legend b{display:grid;place-items:center;width:22px;height:22px;border-radius:5px}
+.inspect{display:grid;grid-template-columns:minmax(0,1fr);gap:5px}
+.board{display:grid;aspect-ratio:12/10;grid-template-columns:repeat(12,1fr);grid-template-rows:repeat(10,1fr);gap:2px;background:#0c0c0e;padding:6px;border-radius:12px;border:1px solid #454549;box-shadow:inset 0 1px 3px #000}
+.board i{border-radius:2px;background:linear-gradient(#2c2c30,#222224)}
+.board button,.legend b{--grade:#99979f;color:white;background:linear-gradient(to bottom,color-mix(in srgb,var(--grade) 66%,#2d2d32),color-mix(in srgb,var(--grade) 38%,#121214));border:1px solid var(--grade)}
+.board button{min-width:0;min-height:0;border-radius:3px;padding:0;position:relative;line-height:1;font-family:var(--digits);font-size:11px;box-shadow:inset 0 1px #fff3}
+.board button.inferred{color:#f5dfff;background:repeating-linear-gradient(-45deg,#ca80f91c 0 4px,#ca80f942 4px 7px);border:1px dashed #ca80f9}
+.board button.anchor{border-style:dashed;border-width:1.5px}
+.board button.on,.board button:hover{outline:2px solid var(--amber);outline-offset:0;z-index:2}
+.board button.known:after{content:'';position:absolute;right:1px;bottom:1px;width:4px;height:4px;background:#fff;border-radius:50%}
+.board button[data-grade=B],.legend b[data-grade=B]{--grade:#41d393}
+.board button[data-grade=A],.legend b[data-grade=A]{--grade:#729fff}
+.board button[data-grade=S],.legend b[data-grade=S]{--grade:#ca80f9}
+.board button[data-grade=Z],.legend b[data-grade=Z]{--grade:#ffbf4a}
+.inspect output{font-size:12px;color:var(--amber);line-height:1.5}
+#archivePlot .inspect{grid-template-columns:220px 1fr;align-items:center;gap:12px}
+@media(max-width:620px){#mapPanel,#archivePlot .inspect{grid-template-columns:1fr;gap:12px}.board{width:min(100%,290px);justify-self:center}.inspect output{text-align:center}}
+.board button.pin{outline:2px solid var(--amber);outline-offset:-2px;z-index:1}#transition {display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}#transition span{padding:6px 12px;color:var(--amber)}</style>
+<style>
+#stockTools{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+#stockTools select,#stockTools input{font-size:13px;border-radius:16px;padding:7px 11px;background:#111114;border:2px solid #464649;color:white;max-width:100%}
+#stockSearch{min-width:110px;flex:1}
+#stockTools select:focus,#stockTools input:focus{outline:2px solid var(--amber)}
+#stockStats,#perBox{color:#9cf5d5;font-weight:bold;line-height:1.7;margin-top:10px}
+#stockList{max-height:416px;overflow:auto;margin-top:12px;background:#121215;border-radius:13px}
+#stockList>div{display:grid;grid-template-columns:minmax(0,1fr) 54px 98px;gap:8px;align-items:center;border-bottom:1px solid #303036;padding:9px 12px;font-variant-numeric:tabular-nums}
+#stockList b{word-break:break-word;color:#fff;display:block}#stockList small{display:block;font-size:11px;margin-top:3px}
+#stockList strong{color:#ffe64b;font-size:16px}#stockList .lab{position:sticky;top:0;background:#343438;color:#eee;z-index:1;font-size:12px}
+#stockList .bar{background:#454548;height:4px;border-radius:2px;margin-top:4px;overflow:hidden}
+#stockList .bar i{height:100%;border-radius:3px;background:#ffe548;display:block}
+#stockList .num{text-align:right} #stockList .stockGrade{display:inline-block;font-style:italic;font-weight:1000;padding:0 5px;border-radius:5px;margin-right:6px;color:#111}
+#perBoard{display:grid;grid-template-columns:minmax(210px,310px) minmax(0,1fr);gap:14px;align-items:start;margin:10px 0}
+#perBoard .board{width:100%;max-width:none}#perBoard .board.art{background-size:100% 100%;padding:0;gap:0;border:none;border-radius:6px}
+#perBoard .art button,#perBoard .art i{background:transparent;box-shadow:none;color:transparent;border-color:transparent}
+#perBoard .art button.on,#perBoard .art button:hover{outline:2px solid #fff;outline-offset:-2px}
+#perBoard .art button:after{display:none}
+#perItems{max-height:260px;overflow:auto}
+#perItems button{display:flex;gap:6px;justify-content:space-between;padding:6px 8px;border-radius:7px;line-height:1.35;width:100%;text-align:left;white-space:normal;min-height:30px;height:auto;background:#161619;border:1px solid #303036;margin-bottom:3px;color:#fff;font-size:12px}
+#perItems button.current{color:#141414;background:#ffdc30}#perItems span{flex-shrink:0}
+#itemFocus{color:#fff;margin-top:10px;min-height:42px}
+@media(max-width:590px){#stockTools{display:grid;grid-template-columns:1fr 1fr}#stockTools select,#stockTools input{min-width:0;width:100%;box-sizing:border-box}#perBoard{grid-template-columns:1fr}#perItems{max-height:160px}#stockList>div{grid-template-columns:minmax(0,1fr) 42px 72px;gap:4px;padding:8px}#stockList b{font-size:12px}#stockList strong{font-size:14px}}
+</style>
+<style>
+#gridTape{margin:13px 0 20px;background:#151518;border:2px solid #070709;border-radius:14px;padding:15px;min-width:0;color:#eaeaec}
+#gridTape .tapeHead{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.tapeHead span{color:var(--mint);font-size:12px}
+.tapeCols{display:grid;grid-template-columns:minmax(240px,360px) minmax(0,1fr);gap:18px;align-items:center}
+#gridStill{position:relative;isolation:isolate;aspect-ratio:6/5;background:#080809;border-radius:7px;overflow:hidden}
+#gridStill img{display:block;width:100%;height:100%;object-fit:contain}
+#gridBoxes{position:absolute;inset:0;pointer-events:none;display:grid;grid-template-columns:repeat(12,1fr);grid-template-rows:repeat(10,1fr)}
+#gridBoxes b{display:block;border:2px solid #ff5265;background:#ff395c24;box-shadow:inset 0 0 0 1px #1119}
+.tapeInfo{display:grid;gap:10px;min-width:0}
+#gridCaption{font-weight:900;color:white;font-size:16px;font-variant-numeric:tabular-nums}
+#gridReason{font-size:15px;font-weight:750;line-height:1.6;overflow-wrap:anywhere;color:var(--mint)}
+#gridReason.problem{color:#ffae76}
+#gridTape select{width:100%;max-width:100%;min-width:0;background:#070709;color:#eee;border:2px solid #49494d;font-size:13px;height:38px;padding:5px 9px;border-radius:11px;overflow:hidden;text-overflow:ellipsis}
+#gridTape button{font-size:13px;min-height:32px;padding:5px 13px}
+#gridTape button:disabled{opacity:.42;cursor:default}
+#gridTape #gridPlay{background:var(--amber);color:#0b0b0e;min-width:72px}
+#gridTape .tapeControls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#gridTape label{display:inline-flex;align-items:center;gap:5px;margin:0;color:#ccc;font-size:12px}
+#gridTape input[type=checkbox]{width:16px;height:16px;accent-color:var(--amber)}
+#gridSeek{accent-color:var(--amber);width:100%;height:22px;cursor:pointer;margin:0}
+#gridStrip{display:flex;overflow:hidden;width:100%;height:6px;background:#494949;border-radius:4px}
+#gridStrip span{min-width:1px}
+#gridWarning{color:#ffbf7a;font-size:12px}
+#gridTape button:focus-visible,#gridSeek:focus-visible,#gridIncidents:focus-visible{outline:2px solid #ffe45f;outline-offset:3px}
+@media(max-width:670px){.tapeCols{grid-template-columns:1fr;gap:10px}#gridStill{width:min(100%,360px);margin:auto}#gridTape{padding:11px}.tapeInfo{gap:7px}#gridTape button{padding:4px 10px}}
+</style>
+<main><header><div class="brand"><span class="badge"><svg viewBox="0 0 32 32" fill="currentColor" aria-hidden="true"><path d="M3 13 14 2l2 2L5 15zm4 1 8-8 7 7-8 8zm7 9L24 13l2 2-10 10zm6-3 3-3 8 8-3 3zM3 25h9v2H3zm-2 3h14v2H1z"/></svg></span>拍卖大亨 <span class="place">待确认</span></div><span class="pill">本机识别 · 只读</span></header>
+<section id="hero" aria-live="polite"><div class="decision"><div class="status"><span id="stage">正在启动</span><span id="delay">未共享</span></div><h1 id="title">加载识别组件</h1><p class="reason" id="reason">首次启动需要几秒钟。</p><div class="stats" id="nums"></div><div id="skill" hidden></div><div id="evidence" hidden></div><button id="feeFix" hidden>本局投入为 0，点此确认</button>
+<div id="game" hidden></div></div>
+<div id="chart" hidden>
+ <div class="flex"><h2>整箱货值 <small>万币 · 模型估计</small></h2><span id="mid" class="range"></span></div>
+ <div class="flex"><small id="p80"></small><small id="avg"></small></div>
+ <div class="plots" id="bars" role="group" aria-label="整箱货值分布，悬停或用键盘查看区间"></div>
+ <div class="readout" id="readout"></div><div class="risk flex" id="risk" hidden></div>
+</div>
+</section>
+<div id="analysis" hidden></div>
+<div class="toolbar"><button id="start" disabled>选择游戏窗口</button><button id="pin" disabled>置顶小窗</button><button id="stop" disabled>停止</button></div>
+<div class="settings">
+<label>角色<select id="role"><option value="auto">自动识别</option><option value="miyabi">星见雅</option><option value="general">通用模式</option></select></label>
+<label>下一轮概率<select id="reach"><option value="auto" selected>自动估计</option><option value="50">50%</option><option value="80">80%</option><option value="95">95%</option></select></label></div>
+<p class="tip" id="tip">在「窗口」中选择《绝区零》，只共享游戏窗口。建议使用 16∶9 无边框窗口模式。识别不到星见雅时，可手动指定角色。</p>
+<section id="odds" hidden><h2>如果我不抢拍</h2><div id="transition" class="legend"></div><p id="oddsNote" class="tip"></p></section>
+<section id="rushbox" hidden><div class="flex"><h2>抢拍推演</h2><small id="rushbanner"></small></div><p id="rushreason" class="tip"></p><div id="plans"></div><p class="tip" id="rushcost"></p></section>
+<section id="mapPanel" hidden><div id="inspect" class="inspect"></div><div id="gapbox"><h2>藏品格盘</h2><div class="legend" id="legend"></div><p class="tip" id="gapstat"></p></div></section>
+<section id="offers" hidden><div class="flex"><h2>当前线索</h2><small>按屏幕从上到下 · 右侧为上限减费用</small></div><div id="list"></div></section>
+<section id="box" hidden><div class="flex"><h2>本局线索记录</h2><small id="tiles"></small></div><div id="changes"></div><p class="tip" id="facts"></p></section>
+<p id="logLine">逐局日志已开启 · 本机记录结构化数据，默认不保存截图</p>
+<details id="stockPanel"><summary>藏品出现概率</summary>
+<div id="stockTools"><select id="stockRoom" aria-label="场次"><option>大众场</option><option>新贵场</option><option>富豪场</option></select>
+<select id="stockQ" aria-label="品质"><option value="">全部品质</option><option>Z</option><option>S</option><option>A</option><option>B</option><option>C</option></select>
+<input type="search" id="stockSearch" placeholder="搜索名称、品类或尺寸" aria-label="搜索藏品"><button id="stockReload">刷新</button></div>
+<div id="stockStats"></div><div id="stockList" aria-live="polite"></div>
+<p class="tip">每箱出现至少一件的估计概率。同箱重复按一局计，件数单列。出现局数仅含已确定的名称。带范围的记录存在同价候选，范围表示身份不同造成的估计差异。以 8 局权重平滑，未见过也可能出现。残缺记录只用于相同品质和尺寸下的单品估价。</p></details>
+<details id="logbook"><summary>对局日志</summary>
+<div class="toolbar"><select id="games" aria-label="按开始时间选择对局"></select><button id="reload">刷新</button></div>
+<p id="gameSummary"></p><section id="gridTape" hidden>
+<div class="tapeHead"><h2>拍卖格盘回放</h2><span id="gridTotal"></span></div>
+<div class="tapeCols">
+<div id="gridStill"><img id="gridPicture" alt="当前帧的原始格盘" hidden><div id="gridBoxes"></div></div>
+<div class="tapeInfo">
+<div id="gridCaption"></div><div id="gridReason" aria-live="polite"></div>
+<select id="gridIncidents" aria-label="跳到异常或轮次"></select>
+<div><div id="gridStrip" aria-hidden="true"></div><input type="range" id="gridSeek" min="0" value="0" step="1" aria-label="按帧定位"></div>
+<div class="tapeControls"><button type="button" id="gridBack">上一帧</button><button type="button" id="gridPlay">播放</button><button type="button" id="gridNext">下一帧</button><button type="button" id="gridLead">回退 2 秒</button></div>
+<label><input type="checkbox" id="gridMark" checked>标出可疑格子</label>
+<small>橙色表示待核对，黄色表示切换或等待读数。只显示助手实际收到的拍卖格盘。播放时略过长停顿。</small>
+<div id="gridWarning"></div>
+</div></div></section><div id="perGame"></div><div id="archivePlot" hidden></div><div id="timeline"></div><small>时间从开始共享算起。相同状态合并展示，未收到显示回执的模型输出仅供排查。</small></details>
+<details id="guide"><summary>怎样读图</summary><p class="tip">“新增已读”是此次从格盘确认的新信息，重复揭示已知藏品可能没有新增。新线索改变估值时，浅蓝色轮廓短暂显示上一次分布，光点沿曲线移向新中位数。同一局横轴只扩不缩。图外尾部仍计入均值、累计概率和回本概率。曲线越高，附近的候选货值越集中。曲线经过平滑，回本概率和区间概率按原始权重计算。单一货值显示竖线，旧记录保留柱状图。默认显示概率最高的一档，悬停或点击查看各区间概率和累计值。两条浅灰细线标出中间 80% 区间的上下界，白色虚线是中位数。终拍显示货值分布、最高出价和按游戏当前最高价成交时的回本概率。回本包含持平，计入本局投入和入场费。按均值向下取本场合法档位。请自行核对余额、领拍状态和下一档价格。</p><p class="tip warn">程序不会代你点击。第三方辅助可能带来账号风险，是否使用请自行判断。</p></details>
+<details><summary>估值方法、局限与隐私</summary><p>大众场使用同场统计，新贵场使用 50 局，富豪场使用 392 局。估值、进轮与玩家跟价均按场次分别更新。新贵场和富豪场缺少个人记录时，用同场末价近似推断继续加价的机会，无法还原逐口报价。星见雅模式按轮次复核 C、B、A 级轮廓，用物品表抽取能放进未定区域的摆法。看不全时可暂停建议。轮廓、价格与漏读都有误差，抽样不代表真实掉率。游戏参考一般只作对照。单件新增时可用前后区间两端校验品质与尺寸，不直接约束整箱。星见雅揭示完 C、B、A 后，如果所有已知藏品连续排列且只剩尾部空白，模型按随机次序假设下调高品质藏品全在末尾的权重。这个假设可能偏差，不能证明没有 S。</p><p>线索参考上限按不同成交价下跟价决策的平均改善计算。用四组模拟样本交叉验证，上限为零也可能是样本中没测出增益。星见雅会考虑后续免费轮廓。二进三、三进四分别用同场历史记录估计，按已识别的对手阵容修正。手动覆盖时两段使用同一个数。终拍止价不扣已经支付的费用。星见雅第四轮完整轮廓的校准只看本局之前核验过的同类结算。抢拍沿用单独的情景模拟。这版以试用为主，没有经过盈利验证。</p><p>画面只送到这台电脑的本地识别服务。默认关闭格盘、赠礼及结算画面存档。不采集音频，不读取游戏内存，不控制鼠标键盘。停止共享会清空临时画面。本机长期保留逐局数字、轮廓、线索、模型输出、显示状态和耗时。结算被识别后自动停止，最长 15 分钟。</p></details>
+<video id="feed" autoplay muted playsinline></video></main>
+<script>
+'use strict';
+const el=id=>document.getElementById(id),key='__NONCE__',feed=el('feed');
+const canvas=document.createElement('canvas');canvas.width=852;canvas.height=480;
+const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});let zeroOverride=false,retries=0;
+let run='',generation=0,stream=null,popup=null,ready=false,tick=0,started=0;
+function post(path,body=null,id=run,end='manual'){
+ const events=path==='frame'||path==='stop'?JSON.stringify(notes.splice(0)):'[]';
+ return fetch('/'+path,{method:'POST',body,keepalive:path==='stop',headers:{'X-Zero':zeroOverride?'1':'0','X-Viewer-Events':events,'X-End':end,'X-Viewer-Key':key,'X-Run':id,'X-Role':el('role').value,'X-Reach':el('reach').value},cache:'no-store',signal:AbortSignal.timeout(5000)}).then(r=>{if(!r.ok)throw Error('服务连接失效');return r.json()})
+}
+let notes=[],lastSeq=0,skipped=0,logId='',logFailed=false;
+function note(action,delay=0,seq=lastSeq){
+ if(!run)return;
+ const event=[seq,action,Math.max(0,Date.now()-started),Math.min(60000,Math.max(0,Math.round(delay))),popup&&!popup.closed?1:0,skipped];
+ if(notes.length>=40)notes.shift();
+ notes.push(event);skipped=0;
+}
+const nameOf=id=>id.slice(0,4)+'-'+id.slice(4,6)+'-'+id.slice(6,8)+'　'+id.slice(9,11)+':'+id.slice(11,13)+':'+id.slice(13,15)+'　#'+id.slice(-6);
+function saved(j,mode){
+ if(!j)return;
+ if(j.id!==logId)logFailed=false;
+ logId=j.id;logFailed=logFailed||!j.ok;
+ el('logLine').classList.toggle('warn',logFailed);
+ const g=j.grid||{};
+ const line=logFailed?'日志写入异常，本局记录可能不完整':mode;
+ set(el('logLine'),line+'　'+nameOf(logId)+(g.seen!=null?' · 已存 '+g.saved+' 帧拍卖格盘':'')+(g.error?' · '+g.error:'')+(g.dropped?' · 未写入 '+g.dropped+' 帧':''));
+ if(logFailed&&popup&&!popup.closed)set(popup.document.getElementById('delay'),'日志写入异常')
+}
+const endNames={settle:'已到结算',manual:'手动停止',disconnected:'共享中断',closed:'关闭窗口',error:'服务异常',idle:'超时退出',timeout:'达到时限',round_reset:'轮次重置',active:'正在记录',interrupted:'记录中断',shutdown:'服务退出',replaced:'已开始下一局'};
+const flags={hold:'跳价，暂不跟拍',withdraw:'旧报价已撤回',stale:'读数过期',budget:'费用变化，撤回建议',slow:'处理过慢，隐藏建议',ratio:'窗口比例异常',frozen:'画面冻结',muted:'已暂停共享',unknown:'未收到显示回执'};
+function duration(t){return Math.floor(t/60000)+':'+String(Math.floor(t/1000)%60).padStart(2,'0')+'.'+Math.floor(t%1000/100)}
+const stages={idle:'等待界面',buy:'买线索',pub:'公开线索',lot:'竞线索',bid:'终拍',settle:'结算'};
+let requestNo=0;
+async function reloadGames(){
+ const games=el('games'),lastId=games.value;const result=await post('history');
+ games.replaceChildren();for(const id of result.games)games.add(new Option(nameOf(id),id));
+ if(result.games.includes(lastId))games.value=lastId;
+ el('archivePlot').hidden=true;
+ if(!games.length){set(el('gameSummary'),'还没有本机日志。首次共享后自动记录。');el('timeline').replaceChildren();return}
+ await loadGame()
+}
+let stockRooms=[];
+const part=(tag,cls,text)=>{const e=document.createElement(tag);e.className=cls;e.textContent=text;return e}
+function drawStock(){
+ const r=stockRooms.find(v=>v.room===el('stockRoom').value);
+ if(!r)return;
+ const q=el('stockQ').value,txt=el('stockSearch').value.trim().replace(/[xX*]/g,'×').toLowerCase();
+ const rows=r.rows.filter(t=>(!q||t.q===q)&&(t.name+' '+t.c+' '+t.w+'×'+t.h).toLowerCase().includes(txt)).sort((a,b)=>b.p-a.p);
+ set(el('stockStats'),r.room+' · '+r.n+' 箱核对通过（公开 '+r.public+'、本机 '+r.local+'） · 另有 '+r.partial+' 件局部记录 · '+rows.length+' 种藏品');
+ const list=el('stockList'),frag=document.createDocumentFragment(),lab=part('div','lab','');
+ for(const t of ['藏品 / 单价','局 · 件','每箱概率'])lab.append(part('span',t==='藏品 / 单价'?'':'num',t))
+ frag.append(lab)
+ const percent=n=>n<.001&&n>0?'<0.1%':(n*100).toFixed(1)+'%';
+ for(const t of rows){
+  const row=part('div','',''),item=part('div','',''),title=part('b','',t.name);
+  const grade=part('span','stockGrade',t.q);
+  grade.style.background={C:'#66d7a4',B:'#7ecbff',A:'#c48fff',S:'#ffca45',Z:'#ff7065'}[t.q];title.prepend(grade);
+  item.append(title,part('small','',t.c+' · '+t.w+'×'+t.h+' · '+t.price.toLocaleString()+' 币'+(t.partial?' · 局部 +'+t.partial:'')));
+  const number=part('div','num',t.yes+' · '+t.count);
+  const prob=part('div','num',''),bar=part('div','bar',''),fill=document.createElement('i');
+  fill.style.width=(100*t.p)+'%';bar.append(fill);
+  prob.append(part('strong','',percent(t.p)),bar);
+  if(t.maybe>t.yes)prob.append(part('small','',percent(t.lo)+'–'+percent(t.hi)));
+  row.append(item,number,prob);frag.append(row)
+ }
+ if(!rows.length)frag.append(part('p','tip','没有符合条件的藏品'));
+ list.replaceChildren(frag);list.scrollTop=0
+}
+async function loadStock(){
+ try{const res=await post('stock');stockRooms=res.rooms;drawStock()}
+ catch{set(el('stockStats'),'统计暂不可用，请刷新。')}
+}
+el('stockPanel').addEventListener('toggle',()=>{if(el('stockPanel').open)loadStock()});
+el('stockReload').onclick=loadStock;
+el('stockRoom').onchange=el('stockQ').onchange=el('stockSearch').oninput=drawStock;
+function showSettlement(stock){
+ const holder=el('perGame');holder.replaceChildren();if(!stock)return
+ holder.append(part('div','', ''));
+ const summary=part('div','', (stock.room||'场次未确认')+' · 认出 '+stock.known+' / '+stock.items.length+' 件 · '+stock.reason);
+ summary.id='perBox';holder.append(summary);
+ if(!stock.items.length)return;
+ const area=part('div','','');area.id='perBoard';
+ const left=part('div','',''),map=part('div','',''),info=part('div','',''),list=part('div','','');
+ info.id='itemFocus';list.id='perItems';left.append(map,info);area.append(left,list);holder.append(area);
+ const ts=stock.items;
+ drawBoard(map,{uiBoard:ts.map(t=>[t.x,t.y,t.w,t.h,t.q,t.c,false])});
+ const board=map.querySelector('.board');if(!board)return;
+ map.replaceChildren(board)
+ if(stock.image?.startsWith('data:image/png;base64,')){board.classList.add('art');board.style.backgroundImage='url('+stock.image+')'}
+ const cells=board.querySelectorAll('button');
+ ts.forEach((t,i)=>{
+  const card=part('button','',''),cell=cells[i];if(!cell)return;
+  const name=t.name||t.choices?.join(' / ')||'未确定',price=t.price?t.price.toLocaleString()+' 币':'—';
+  const label=t.q+' · '+name, desc=(t.y+1)+' 行 '+(t.x+1)+' 列 · '+t.w+'×'+t.h+' · '+label+' · '+price+(t.source==='amount+icon'?' · 图标结合货值核对':'');
+  card.append(document.createTextNode(label),part('span','',price));list.append(card)
+  cell.title=card.title=desc;cell.setAttribute('aria-label',desc);
+  function choose(scroll){
+    board.querySelector('.on')?.classList.remove('on');list.querySelector('.current')?.classList.remove('current');
+    cell.classList.add('on');card.classList.add('current');info.textContent=desc;
+    if(scroll)list.scrollTop+=card.getBoundingClientRect().top-list.getBoundingClientRect().top-list.clientHeight*.4;
+  }
+  cell.onclick=cell.onfocus=()=>choose(true);card.onclick=card.onfocus=()=>choose(false);
+  if(i===0)choose(false)
+ })
+}
+let tape=[],tapeGame='',tapeAt=0,tapeTicket=0,tapeRunning=false,tapeTimer;
+function pauseTape(){
+  tapeRunning=false;clearTimeout(tapeTimer);el('gridPlay').textContent='播放'
+}
+function resetTape(){
+  pauseTape();tapeTicket++;tape=[];tapeGame='';el('gridTape').hidden=true;
+  el('gridPicture').hidden=true;el('gridPicture').removeAttribute('src');el('gridBoxes').replaceChildren()
+}
+function gridTime(stamp){
+ const part=Math.floor(stamp/1000);
+ return Math.floor(part/60)+':'+String(part%60).padStart(2,'0')+'.'+String(stamp%1000).padStart(3,'0')
+}
+function tapeProblem(flag){return flag&&flag!=='技能切换'&&flag!=='等待读数'}
+function gridStep(row){
+ return (row[3]?'R'+row[3]+' ':'')+(stages[row[2]]||'拍卖')
+}
+async function seekTape(index,play=false){
+ if(!play)pauseTape();
+ if(!tape.length)return;
+ const at=tapeAt=Math.min(tape.length-1,Math.max(0,index)),ticket=++tapeTicket;
+ const row=tape[at],pic=el('gridPicture'),box=el('gridBoxes'),why=el('gridReason');
+ el('gridSeek').value=at;
+ const menu=el('gridIncidents');menu.value=String(at);
+ if(menu.selectedIndex<0)menu.selectedIndex=0;
+ el('gridLead').disabled=at===0;
+ el('gridBack').disabled=at===0;el('gridNext').disabled=at===tape.length-1;
+ if(!play){pic.hidden=true;box.replaceChildren();why.textContent='正在读取格盘…'}
+ try{
+   const x=await post('grid',tapeGame+'/'+row[0]);
+   if(ticket!==tapeTicket)return;
+   if(x.seq!==row[0]||!x.image?.startsWith('data:image/png;base64,'))throw Error('帧不符');
+   pic.src=x.image;pic.hidden=false;box.replaceChildren();
+   const loc=[];
+   for(const cell of row[5]){
+     const y=Math.floor(cell/12)+1,x=cell%12+1,mark=document.createElement('b');
+     mark.style.gridArea=y+'/'+x;box.append(mark);loc.push('第 '+x+' 列第 '+y+' 行')
+   }
+   box.hidden=!el('gridMark').checked;
+   set(el('gridCaption'),gridTime(row[1])+'　'+gridStep(row)+'　#'+row[0]);
+   why.classList.toggle('problem',!!tapeProblem(row[4]));
+   why.textContent=(row[4]||'未标记异常')+(loc.length?' · '+(loc.length>2?loc.length+' 个格子':loc.join('、')):'');
+   if(tapeRunning){
+     if(at===tape.length-1)pauseTape();
+     else tapeTimer=setTimeout(()=>seekTape(at+1,true),Math.max(40,Math.min(650,tape[at+1][1]-row[1])))
+   }
+ }catch{
+   if(ticket!==tapeTicket)return;
+   pauseTape();pic.hidden=true;box.replaceChildren();why.textContent='这帧无法读取，可切换到其他帧';set(el('gridCaption'),gridTime(row[1])+'　#'+row[0])
+ }
+}
+function loadTape(game,result){
+ resetTape();
+ const rows=result.gridFrames||[],summary=result.gridStats||{};
+ if(!rows.length){
+   if(result.gridReadFailed||summary.error||summary.seen)set(el('gameSummary'),el('gameSummary').textContent+'　拍卖格盘暂不可用，'+(summary.error||'请刷新重试'));
+   return
+ }
+ tapeGame=game;tape=rows;el('gridTape').hidden=false;
+ const warning=[];
+ if(summary.error)warning.push(summary.error);
+ if(summary.dropped)warning.push('未写入 '+summary.dropped+' 帧');
+ if(result.end==='active')warning.push('对局进行中，刷新可看新画面');
+ if(result.end==='interrupted')warning.push('日志曾中断，显示已保存部分');
+ set(el('gridWarning'),warning.join(' · '));
+ el('gridSeek').max=rows.length-1;
+ const segments=[],phases=[];let run;
+ rows.forEach((row,i)=>{
+   if(!i||row[2]!==rows[i-1][2]||row[3]!==rows[i-1][3])phases.push(i);
+   if(!run||row[4]!==run.flag||row[2]!==run.phase||row[3]!==run.r||row[1]-rows[i-1][1]>1250){
+     run={at:i,flag:row[4],phase:row[2],r:row[3],n:0};segments.push(run)
+   }
+   run.n++;
+ });
+ const strip=el('gridStrip'),select=el('gridIncidents');
+ strip.replaceChildren();select.replaceChildren();select.add(new Option('跳到异常或轮次…',''));
+ const urgent=segments.filter(s=>tapeProblem(s.flag));
+ for(const s of segments){
+    const bar=document.createElement('span');bar.style.flex=s.n+' 1 0';
+    bar.style.background=tapeProblem(s.flag)?'#ff874f':s.flag?'#dfc03e':'#51605d';strip.append(bar)
+ }
+ for(const s of urgent){
+   const row=rows[s.at];
+   select.add(new Option(gridTime(row[1])+' · '+gridStep(row)+' · '+s.flag+'（'+s.n+' 帧）',s.at));
+ }
+ for(const i of phases)select.add(new Option(gridTime(rows[i][1])+' · 进入'+gridStep(rows[i]),i));
+ set(el('gridTotal'),rows.length+' 帧　/　'+urgent.length+' 段待核对');
+ const priority=urgent.find(s=>/遮挡|颜色|冲突|缺失|异常/.test(s.flag))||urgent[0];
+ if(priority)select.value=priority.at;
+ seekTape(priority?.at??0)
+}
+el('gridIncidents').onchange=e=>{if(e.target.value!=='')seekTape(+e.target.value)};
+el('gridSeek').oninput=e=>seekTape(+e.target.value);
+el('gridMark').onchange=e=>{el('gridBoxes').hidden=!e.target.checked};
+el('gridBack').onclick=()=>seekTape(tapeAt-1);
+el('gridNext').onclick=()=>seekTape(tapeAt+1);
+el('gridLead').onclick=()=>{
+ const begin=tape[tapeAt][1]-2000;
+ let i=tapeAt;
+ while(i>0&&tape[i][1]>begin)i--;
+ seekTape(i)
+};
+el('gridPlay').onclick=()=>{
+ if(tapeRunning){pauseTape();return}
+ tapeRunning=true;el('gridPlay').textContent='暂停';seekTape(tapeAt>=tape.length-1?0:tapeAt,true)
+};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseTape()});
+async function loadGame(){
+ resetTape();
+ const id=el('games').value,order=++requestNo;if(!id)return;
+ el('archivePlot').hidden=true;
+ const result=await post('review',id);if(order!==requestNo)return;
+ const rc=result.receipt;el('timeline').replaceChildren();
+ let head=(endNames[result.end]||result.end)+' · '+duration(result.duration)+' · '+result.frames+' 帧';
+ const amount=n=>n.toLocaleString('zh-CN')+' 币';
+ if(rc)head+='　货值 '+amount(rc.value)+' · 获拍者花费 '+amount(rc.cost)+' · 获拍者收益 '+amount(rc.winnerNet)+'　'+(rc.won==null?'归属未确认':rc.won?'识别为我方获拍':'识别为他人获拍');
+ else if(result.valuation){
+  const v=result.valuation;
+  if(result.end==='round_reset')head=head.replace('轮次重置','已离开结算');
+  head+='　货值读数 '+amount(v.value)+(v.cost==null?' · 费用未确认':v.costSource==='animation'?' · 推算获拍者花费 '+amount(v.cost)+'，推算盈亏 '+amount(v.estimatedNet):' · 获拍者花费读数 '+amount(v.cost))+' · 稳定 '+(v.spanMs/1000).toFixed(2)+' 秒';
+  head+=v.reason==='sign_conflict'?' · 盈亏符号冲突，未用于校准':' · 盈亏未核实';
+ }else if(result.end!=='active')head+=result.settlementFrames?' · 结算数值未读稳':' · 未记录到结算画面';
+ if(result.initiator)head+='　疑似抢拍 '+result.initiator.seat+'P '+(result.initiator.hero||'');
+ showSettlement(result.stock);
+ if(result.inventory&&!result.stock){
+  const v=result.inventory;
+  head+='　结算核对 '+v.items.length+' 件轮廓颜色，读到 '+v.priceTags+' 个价签。未核实整箱清单。';
+  for(const t of v.items)if(t.price||t.candidateName||t.artName)head+='　'+(t.y+1)+'行'+(t.x+1)+'列 '+t.q+'级 '+t.w+'×'+t.h+(t.price?' '+amount(t.price):'')+(t.artName?' 图标匹配 '+t.artName+' '+amount(t.artPrice):t.candidateName?' 图鉴候选 '+t.candidateName:'');
+ }
+ set(el('gameSummary'),head);loadTape(id,result);
+ const frag=document.createDocumentFragment();
+ for(const row of result.rows){
+  const m=row.model,shown=row.display==='shown',flag=flags[row.display];
+  const line=document.createElement('article'),info=document.createElement('small'),h=document.createElement('strong'),detail=document.createElement('p');
+  info.textContent=[duration(row.t),stages[row.phase],m.round?'R'+m.round:'',row.latency!=null?(shown?'处理 ':'经过 ')+row.latency+' ms':''].filter(Boolean).join(' · ');
+  h.textContent=m.mode==='done'?m.title:shown?m.title:(flag||'未确认显示');
+  if(!shown&&m.mode!=='done')h.className='warn';else if(m.mode==='go')h.style.color='var(--mint)';
+  const body=[!shown&&m.mode!=='done'?'模型输出「'+m.title+'」':'',m.reason,
+    m.highest!=null?'最高价 '+cash(m.highest):'',m.cap?(m.objective==='meanNet'?'预计追至 ':'止价 ')+cash(m.cap):'',
+    m.remaining!=null?'剩 '+m.remaining+' 次':'',m.hero,m.q?'中位 '+wan(m.q[2])+' 万':'',m.spent!=null?'已花 '+cash(m.spent):'',m.skill,evidenceLabel(m),m.rush?rushNote(m.rush):m.rushWait,m.feeSource==='confirmed_zero'?'手动确认投入 0':null,...(m.receipts||m.facts||[])];
+  if(m.clueUpdate)body.push(m.clueUpdate.text);
+  if(m.timePlan)body.push('倒计时 '+m.timePlan.seconds+' 秒',m.timePlan.action==='watch'?'等待 · 保留次数':'按当前价判断');
+  detail.textContent=body.filter(Boolean).join(' · ');line.append(info,h,detail);
+  if(m.identified?.length)detail.textContent+=' · 锁价 '+m.identified.map(t=>t.name+' '+cash(t.price)).join('、');
+  if(m.continuation)detail.textContent+=' · 二进三 '+pct(m.continuation.p23)+' · 三进四 '+pct(m.continuation.p34);
+  if(m.cards&&shown)for(const c of m.cards){const item=document.createElement('p');item.textContent=c.slot+'　'+c.name+' · 费用 '+cash(c.fee)+' / '+(c.priceLabel||'上限 '+cash(c.budget))+' · '+c.why+(c.precision?(c.precision.oneItem?' · 单件信号下整箱模拟均方根误差 ':' · 模拟均方根误差 ')+cash(c.precision.before)+' → '+cash(c.precision.after):'');line.append(item)}
+  if(m.hist?.mass?.length && m.q && shown){
+   const btn=document.createElement('button');
+   btn.textContent='回看分布';btn.type='button';
+   btn.onclick=()=>{
+     const area=el('archivePlot'),name=document.createElement('h2');
+     name.textContent='回看   '+duration(row.t)+'   '+(stages[row.phase]||'')+'  ·  '+(m.title||'');
+     const graph=el('chart').cloneNode(true),refs={};
+     [graph,...graph.querySelectorAll('[id]')].forEach(node=>{refs[node.id]=node;node.removeAttribute('id')});
+     refs.skill=document.createElement('div');refs.game=document.createElement('div');
+     graph.dataset.state='';area.replaceChildren(name,graph);area.hidden=false;
+     plot({getElementById:id=>refs[id],createElement:t=>document.createElement(t),createElementNS:(ns,t)=>document.createElementNS(ns,t)},m);
+     el('timeline').querySelector('.selected')?.classList.remove('selected');line.classList.add('selected');
+     if(m.uiBoard?.length){
+       const grid=document.createElement('div');grid.className='inspect';area.append(grid);drawBoard(grid,m);
+     }
+     area.scrollIntoView({block:'nearest'});
+   };
+   line.prepend(btn)
+  }
+  if(tape.length&&row.seq&&row.phase!=='settle'&&row.phase!=='idle'){
+    const pos=tape.findIndex(g=>g[0]===row.seq);
+    if(pos>=0){
+       const jump=part('button','','定位格盘');jump.type='button';
+       jump.onclick=()=>{seekTape(pos);el('gridTape').scrollIntoView({block:'nearest'})};
+       line.append(jump)
+    }
+  }
+  frag.append(line)
+ }
+ el('timeline').append(frag);el('timeline').scrollTop=0
+}
+function logError(){el('timeline').replaceChildren();set(el('gameSummary'),'读取日志失败，请稍后刷新。')}
+el('logbook').ontoggle=()=>{if(el('logbook').open)reloadGames().catch(logError);else{requestNo++;resetTape()}};
+el('games').onchange=()=>loadGame().catch(logError);
+el('reload').onclick=()=>reloadGames().catch(logError);
+const cash=n=>n==null?'—':n>=10000?+(n/10000).toFixed(2)+' 万':n.toLocaleString('zh-CN');
+const wan=n=>+(n/10000).toFixed(3), pct=p=>p>0&&p<.001?'<0.1%':p<1-1e-9&&p>.999?'>99.9%':+(p*100).toFixed(1)+'%';
+const set=(a,t)=>{if(a.textContent!==t)a.textContent=t};
+function plot(doc,x){
+ const find=id=>doc.getElementById(id);
+ const skill=find('skill'),game=find('game'),chart=find('chart');
+ skill.hidden=!x.skill;game.hidden=!x.reference;chart.hidden=!x.hist;
+ if(x.skill){
+  const k=x.skill+' · 未定 '+x.space+' 格';
+  const grades=x.highestGrade||{},major=Object.keys(grades).sort((a,b)=>grades[b]-grades[a])[0];
+  const gradeNote=x.gradeFact?'最高品质已确认 · '+x.gradeFact:major?(x.tail?'仅尾部空白 · ':'')+'最高品质估计 '+major+' '+pct(grades[major])+' · S 及以上 '+pct(grades.S+grades.Z):'';
+  const tip=x.aCells?'A 级中位 '+x.aCells[1]+' 格 · 中间 80% 为 '+x.aCells[0]+'–'+x.aCells[2]+' 格 · 含 3×3 A '+pct(x.aLarge):gradeNote;
+  if(skill.textContent!==k+tip){
+   skill.textContent=k;
+   if(tip){const sub=doc.createElement('small');sub.textContent=tip;skill.append(sub)}
+  }
+ }
+ if(x.reference)set(game,'游戏参考　'+x.reference.map(v=>v.toLocaleString('zh-CN')).join(' – ')+' 币');
+ if(!x.hist){chart.dataset.state='';find('bars').replaceChildren();return}
+ if(x.hist.plot)x={...x,hist:x.hist.plot};
+ const tag=JSON.stringify([x.match,x.hist,x.q,x.risk]);
+ if(chart.dataset.state===tag)return;
+ chart.dataset.state=tag;
+ const {start,step,mass,mean}=x.hist,n=mass.length,[lo,,med,hi]=x.q;
+ set(find('mid'),'中位 '+wan(med)+' 万');set(find('p80'),'中间 80%　'+wan(lo)+' – '+wan(hi)+' 万');set(find('avg'),'均值 '+wan(mean)+' 万');
+ const graph=find('bars'),risk=find('risk'),tip=find('readout'),ceiling=Math.ceil(Math.max(...mass)*20-1e-8)/20;
+ graph.replaceChildren();risk.hidden=!x.risk;
+ function add(kind,cls,txt=''){const node=doc.createElement(kind);node.className=cls;node.textContent=txt;graph.append(node);return node}
+ const {density,point}=x.hist;
+ const cut=x.risk?.threshold;
+ const evidence=JSON.stringify([x.facts,x.uiBoard,x.closed,x.identified,x.anchors,x.receipts,x.gradeFact,x.rare]);
+ const prior=graph.previousCurve;
+ const changed=prior && JSON.stringify([x.hist,x.q])!==prior.key;
+ const animate=changed && density && prior.match===x.match && prior.evidence!==evidence &&
+   !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+ if(!density)delete graph.previousCurve;
+ else if(!prior || changed || prior.match!==x.match)
+   graph.previousCurve={key:JSON.stringify([x.hist,x.q]),match:x.match,evidence,density,start,med,width:step*n};
+ if(density || point!=null){
+   const split=cut==null?0:Math.max(0,Math.min(100,100*(cut-start)/(step*n)));
+   if(point!=null){
+     const pin=add('div','');
+     Object.assign(pin.style,{position:'absolute',bottom:'0',height:'95%',width:'6px',transform:'translateX(-50%)',
+       left:100*(point-start)/(step*n)+'%',background:cut!=null&&point<cut?'#acafbd':'#65e8d5'});
+   }else{
+     const ns='http://www.w3.org/2000/svg';
+     const outline=values=>values.map((v,i)=>(i?'L':'M')+i+' '+(264-v)).join('');
+     const path=outline(density),end='V264H0Z';
+     const before=animate && density.map((_,i)=>{
+       const price=start+i*step*n/(density.length-1);
+       const a=(price-prior.start)*(prior.density.length-1)/prior.width;
+       if(a<0 || a>prior.density.length-1)return 0;
+       const k=Math.min(Math.floor(a),prior.density.length-2);
+       return prior.density[k]+(a-k)*(prior.density[k+1]-prior.density[k])
+     });
+     const from=before && outline(before);
+     function layer(color,clip){
+       const svg=doc.createElementNS(ns,'svg');
+       svg.setAttribute('viewBox','0 0 '+(density.length-1)+' 264');
+       svg.setAttribute('preserveAspectRatio','none');
+       Object.assign(svg.style,{position:'absolute',inset:'0',width:'100%',height:'100%',pointerEvents:'none',clipPath:clip});
+       const shape=doc.createElementNS(ns,'path');
+       shape.setAttribute('d',path);shape.setAttribute('fill','none');
+       shape.setAttribute('stroke',color);shape.setAttribute('stroke-width','2');
+       shape.setAttribute('vector-effect','non-scaling-stroke');
+       const area=doc.createElementNS(ns,'path');
+       area.setAttribute('d',path+'V264H0Z');area.setAttribute('fill',color);area.setAttribute('fill-opacity','.42');
+       svg.append(area,shape);graph.append(svg);
+       if(from && svg.animate && CSS.supports('d','path("M0 0L1 1")')){
+         for(const [node,suffix] of [[shape,''],[area,end]])
+           node.animate([from,path].map(p=>({d:'path("'+p+suffix+'")'})),{duration:680,easing:'cubic-bezier(.19,.04,.19,1)'});
+         const ghost=shape.cloneNode(false);
+         ghost.setAttribute('d',from);ghost.setAttribute('stroke','#8edfff');ghost.setAttribute('stroke-dasharray','5 4');ghost.setAttribute('opacity','0');
+         svg.append(ghost);
+         ghost.animate([{opacity:.65},{opacity:.65,offset:.43},{opacity:0}],1150).onfinish=()=>ghost.remove()
+       }
+     }
+     if(from && graph.animate){
+       const cursor=add('div','median-motion');
+       Object.assign(cursor.style,{position:'absolute',width:'8px',height:'8px',margin:'-4px',background:'#fff',
+         borderRadius:'50%',boxShadow:'0 0 4px #fff,0 0 14px #ffdb80',opacity:0,zIndex:2,pointerEvents:'none'});
+       const keys=Array.from({length:47},(_,i)=>{
+         const t=Math.min(1,i/34),ease=1-(1-t)**4*(1+4*t);
+         const x=(med+(prior.med-med)*(1-t)**4-start)/(step*n);
+         const at=Math.max(0,Math.min(1,x))*(density.length-1);
+         const j=Math.min(density.length-2,Math.floor(at));
+         const sample=h=>h[j]+(at-j)*(h[j+1]-h[j]);
+         const value=sample(before)*(1-ease)+sample(density)*ease;
+         return {left:x*100+'%',top:(1-value/264)*100+'%',opacity:x<0||x>1?0:Math.sin(Math.PI*i/46)**2}
+       });
+       cursor.animate(keys,920).onfinish=()=>cursor.remove()
+     }
+     if(split>0)layer('#acafbd','inset(0 '+(100-split)+'% 0 0)');
+     if(split<100)layer(cut==null?'#ffda32':'#65e8d5','inset(0 0 0 '+split+'%)')
+   }
+ }else for(let j=1;j<=2;j++){
+   const l=add('div','line');l.style.bottom=(j*50)+'%';const label=doc.createElement('b');label.textContent=pct(j*ceiling/2);l.append(label)
+ }
+ const peak=mass.indexOf(Math.max(...mass)),cdf=[];let acc=x.hist.below||0;
+ const tails=acc+(x.hist.above||0);
+ if(tails>0)set(find('avg'),'均值 '+wan(mean)+' 万　图外 '+pct(tails));
+ function caption(j){
+    const a=wan(start+j*step),b=wan(start+(j+1)*step);
+    return [a+'–'+b+' 万',pct(mass[j]),'低于 '+b+' 万　'+pct(cdf[j])];
+ }
+ function showBin(j){
+   const [range,p,below]=caption(j);tip.replaceChildren();
+   for(const [node,text]of [['span',range],['b',p],['span',below]]){
+    const a=doc.createElement(node);a.textContent=text;tip.append(a)
+   }
+ }
+ mass.forEach((v,j)=>{
+   acc+=v;cdf.push(Math.min(1,acc));
+   const left=start+j*step,cut=x.risk?.threshold;
+   const b=add('button','bar'+(cut==null?'':left>=cut?' win':left+step<=cut?' under':''));
+   b.type='button';b.setAttribute('aria-label',caption(j).join('，'));
+   if(!density && point==null){
+    const col=doc.createElement('span');col.style.height=(100*v/ceiling)+'%';if(v)col.style.minHeight='1.5px';b.append(col);
+   }
+   b.onpointerenter=b.onfocus=b.onclick=()=>{
+     graph.querySelectorAll('svg path,.median-motion').forEach(p=>p.getAnimations().forEach(a=>a.finish()));
+     showBin(j)
+   };
+   b.onblur=()=>showBin(peak)
+ });
+ graph.onpointerleave=()=>showBin(peak);showBin(peak);
+ for(let i=0;i<=4;i++){
+   const j=Math.round(i*n/4),label=add('span','tick',wan(start+j*step));
+   label.style.left=(100*j/n)+'%';if(!i||i===4)label.style.transform=i?'translateX(-100%)':'none'
+ }
+ function marker(v,cls){
+   const f=(v-start)/(step*n);if(f>=0&&f<=1)add('div','guide '+cls).style.left=100*f+'%'
+ }
+ if(lo<hi && point==null){marker(lo,'interval');marker(hi,'interval')}
+ marker(med,'');
+ if(x.risk){
+   const {threshold,cover,price,fees}=x.risk;marker(threshold,'cost');
+   const context=x.bid?'建议价':x.highest===price?'领拍价':'试算价';
+   const a=doc.createElement('span'),b=doc.createElement('b');
+   a.textContent=context+' '+wan(price)+' + 已花 '+wan(fees)+' = '+wan(threshold)+' 万';
+   b.textContent='样本内回本 '+pct(cover);risk.replaceChildren(a,b)
+ }
+}
+function tileName(t){
+ const grade=t.q?t.q+' ':'',size=t.w?t.w+'×'+t.h:'轮廓待定';
+ return grade+size+(t.c?' '+t.c:'')
+}
+function evidenceLabel(x){
+ const rows=[];
+ if(x.earlyFinal)rows.push('提前终拍 · 只计入已揭示的品质');
+ if(x.anchors?.length)rows.push('虚线标记 · 尺寸未知 · '+x.anchors.map(t=>t.c+'（'+(t.y+1)+' 行 '+(t.x+1)+' 列）').join('、'));
+ if(x.regions?.length)rows.push('分格估算 · '+x.regions.map(t=>t.q+' 级 '+(t.w*t.h)+' 格').join('、')+' 的内部分界待确认');
+ if(x.rare?.length)rows.push(x.rare.map(tileName).join(' · '));
+ if(x.reveal){
+  const v=x.reveal.items;
+  const other=v.filter(t=>!['S','Z'].includes(t.q));
+  const label=!x.reveal.expected||v.length>x.reveal.expected?'格盘新增 '+v.length+' 件':'新增已读 '+v.length+'/'+x.reveal.expected;
+  rows.push(label+(other.length?'　'+other.map(tileName).join(' · '):''))
+ }
+ return rows.join('　')
+}
+function confirmFee(){
+ if(!stream||!current)return;
+ if(!zeroOverride&&!current.allowZero)return;
+ zeroOverride=!zeroOverride;lastKey=null;
+ show({title:'重新核对费用',reason:zeroOverride?'本局手动确认投入为零':'已取消手动确认'})
+}
+function render(doc,x){
+ const root=doc.getElementById('hero'),get=id=>doc.getElementById(id);
+ root.className=x.mode||'wait';
+ const title=get('title');
+ if(x.phase==='bid'&&x.cap&&!x.archived){
+  const label=doc.createElement('span'),num=doc.createElement('span'),unit=doc.createElement('em');
+  label.className='bidLabel';label.textContent='最高出价';
+  num.className='quote';num.textContent=wan(x.cap);unit.textContent='万';num.append(unit);title.replaceChildren(label,num)
+ }else set(title,x.title||'等待画面');
+ const proof=x.catalogueSupport, evidence=[];
+ if(proof?.floor && !x.q){
+  evidence.push('按已读线索，整箱至少 '+proof.floor.toLocaleString('zh-CN')+' 币，不作报价');
+  for(const g of proof.groups||[])evidence.push(g.label+' ≥ '+g.minimum+' 件，共至少 '+g.subtotal.toLocaleString('zh-CN')+' 币');
+  if(proof.examples)evidence.push('找到 '+proof.examples+' 个可行样例，样例货值 '+wan(proof.low)+'–'+wan(proof.high)+' 万，非概率区间');
+ }
+ if(x.refining&&proof?.floor&&!x.q)evidence.unshift('正在核验更多摆法');
+ if(x.informationOnly)evidence.unshift(x.reason);
+ const cover=x.phase==='bid'&&x.hist&&!x.archived?'现价 '+(x.currentPrice?wan(x.currentPrice)+' 万':'—')+' · 回本 '+(x.currentCover==null?'—':pct(x.currentCover)):'';
+ set(get('reason'),evidence.length?evidence.join(' · '):[cover,x.reason].filter(Boolean).join(' · '));
+ set(get('delay'),logFailed?'日志写入异常':x.ms!=null?'处理 '+x.ms+' ms':stream?'正在共享':'未共享');
+ set(get('stage'),[x.hero||(x.phase?(el('role').value==='general'?'通用':'角色未确认'):null),x.round?'第 '+x.round+' 轮':null,({bid:'最终拍卖',pub:'公共线索',buy:'购买线索',lot:'竞拍线索'})[x.phase]].filter(Boolean).join(' · ')||(stream?'正在读屏':'拍卖 __VIEWER_VERSION__'));
+ const edge=x.phase==='bid'&&x.bidEdge;
+ const rush=x.phase==='bid'&&x.rushSignal;
+ const jump=x.phase==='bid'&&x.currentPrice&&!x.archived&&x.rivalJump;
+ const baseLabel=rush?((rush.shadow?'对照 · ':'')+'第'+rush.round+'轮 '+rush.seat+'P '+(rush.hero||'角色未确认')+' · 已确认线索 '+rush.cards.length+' 张 · 历史 '+rush.n+' 局'+(edge?' · 获拍均值 '+wan(edge.ifWon)+' 万':'')):edge?('出 '+wan(edge.price)+' 万较停手 '+(edge.extra>=0?'+':'')+edge.extra.toLocaleString('zh-CN')+' 币 · 停手预期补偿 '+cash(edge.passRefund)+' · 样本 '+edge.games+' 局'):x.phase==='bid'?'':evidenceLabel(x);
+ const label=jump?[baseLabel,'若下一笔由对手加价，1 档 '+pct(jump[0])+' · 2 档 '+pct(jump[1])+' · 3 档及以上 '+pct(jump[2])].filter(Boolean).join('　'):baseLabel;
+ get('evidence').hidden=!label;
+ get('evidence').className=x.rare?.length?'gold':'';set(get('evidence'),label);
+ const btn=get('feeFix');
+ btn.hidden=!(x.allowZero||x.feeSource==='confirmed_zero');
+ set(btn,zeroOverride?'已手动确认 0 币 · 撤销':'确认我本局投入 0 币');
+ btn.onclick=confirmFee;
+ const nums=x.phase==='bid'?[]:[['已投入',cash(x.spent)],['可见标记',x.visible??'—'],[x.layouts?'有效摆法':'有效抽样',x.layouts??x.ess??'—']];
+ const area=get('nums');area.hidden=!x.phase||x.phase==='bid';
+ if(area.dataset.key!==JSON.stringify(nums)){
+  area.dataset.key=JSON.stringify(nums);area.replaceChildren();
+  for(const [label,n]of nums){const d=doc.createElement('div'),s=doc.createElement('small'),b=doc.createElement('b');s.textContent=label;b.textContent=n;d.append(s,b);area.append(d)}
+ }
+ plot(doc,x)
+}
+function rushNote(z){
+ return (z.close?'两种选择接近 · ':'')+z.label+' · 现在抢相对较好的等待方案 '+(z.delta>=0?'+':'')+z.delta.toLocaleString('zh-CN')+(z.evidence?' 币 · 调整实局接价估计后 ':' 币 · 不同对手假设下 ')+z.range[0].toLocaleString('zh-CN')+' 至 '+z.range[1].toLocaleString('zh-CN')+' 币';
+}
+function drawBoard(holder,x){
+ const model=x,rows=x.uiBoard||[],sig=JSON.stringify([rows,x.identified,x.scanGap?.blocks]);
+ if(holder.dataset.sig===sig)return;
+ holder.dataset.sig=sig;holder.replaceChildren();holder.hidden=!rows.length;
+ if(!rows.length)return;
+ const board=document.createElement('div'),note=document.createElement('output');
+ board.className='board';board.setAttribute('role','group');board.setAttribute('aria-label','已识别藏品，点选查看轮廓');
+ note.textContent='点选藏品，白点表示品类已知';
+ for(let j=0;j<120;j++){
+  const tile=document.createElement('i');tile.style.gridArea=(Math.floor(j/12)+1)+'/'+(j%12+1);board.append(tile);
+ }
+ for(const [x,y,w,h,grade,cat,region] of rows){
+  if(!Number.isInteger(x)||!Number.isInteger(y)||x<0||y<0||x+(w||1)>12||y+(h||1)>10)continue;
+  const b=document.createElement('button');
+  const pin=model.identified?.find(t=>t.x===x&&t.y===y&&t.w===w&&t.h===h);
+  const text='第 '+(y+1)+' 行 '+(x+1)+' 列 · '+(grade?grade+'级':'品质未知')+' · '+(w?(w+'×'+h+(region?' 待分格':'')):'虚线仅表示覆盖此格，尺寸未知')+(cat?' · '+cat:'')+(pin?' · '+pin.name+' · 锁价 '+cash(pin.price):'');
+  b.type='button';b.dataset.grade=grade||'';b.textContent=grade||'?';b.title=text;b.setAttribute('aria-label',text);
+  b.classList.toggle('anchor',!w||!!region);b.classList.toggle('known',!!cat);b.classList.toggle('pin',!!pin);
+  b.style.gridArea=(y+1)+'/'+(x+1)+'/span '+(h||1)+'/span '+(w||1);
+  b.onfocus=b.onclick=()=>{board.querySelector('.on')?.classList.remove('on');b.classList.add('on');note.textContent=text};
+  board.append(b)
+ }
+ for(const t of x.scanGap?.blocks||[]){
+  const b=document.createElement('button');
+  const text=(t.x+1)+'列 '+(t.y+1)+'行 · 推测 S '+t.w+'×'+t.h+' · 概率 '+pct(t.probability)+' · 若成立，单件中位 '+cash(t.median);
+  b.type='button';b.textContent='S?';b.title=text;b.setAttribute('aria-label',text);
+  b.dataset.grade='S';b.className='inferred';
+  b.style.gridArea=(t.y+1)+'/'+(t.x+1)+'/span '+t.h+'/span '+t.w;
+  b.onfocus=b.onclick=()=>{board.querySelector('.on')?.classList.remove('on');b.classList.add('on');note.textContent=text};
+  board.append(b);
+  note.textContent='S? 为推测，点选看概率和单价';
+ }
+ holder.append(board,note)
+}
+function mapPanel(x,g){
+ const rows=x.uiBoard||[];
+ el('mapPanel').hidden=!g&&!rows.length;
+ el('gapbox').hidden=!g&&!rows.length;
+ drawBoard(el('inspect'),x);
+ const chips=el('legend');chips.replaceChildren();
+ for(const grade of 'CBASZ'){
+   const tiles=rows.filter(t=>t[4]===grade);
+   if(!tiles.length)continue;
+   const count=tiles.reduce((a,t)=>a+(t[2]||1)*(t[3]||1),0),mark=document.createElement('b'),pill=document.createElement('span');
+   mark.textContent=grade;mark.dataset.grade=grade;
+   pill.append(mark,(tiles.some(t=>!t[2])?'至少 ':'')+count+' 格');chips.append(pill)
+ }
+ if(!g)set(el('gapstat'),x.gridNote||'实线表示已读到的轮廓，虚线表示尺寸或分格待确认。暗格尚无已确认物品。');
+}
+
+function showAnalysis(x){
+ const z=x.rush,g=x.packing;
+ el('rushbox').hidden=!z&&!x.rushWait;
+ el('plans').replaceChildren();
+ set(el('rushbanner'),z?(x.archived?'上次模拟 · ':'')+z.draws+' 组配对情景':'');
+ set(el('rushreason'),z?rushNote(z):x.rushWait||'');
+ set(el('rushcost'),'');
+ if(z){
+   const names={now:'现在抢',third:'等到第三轮抢',wait:'不主动抢'};
+   for(const [k,a] of Object.entries(z.plans)){
+     const row=document.createElement('div');row.className='card'+(z.choice===k?' chosen':'');
+     const tip=document.createElement('span'),desc=document.createElement('div'),title=document.createElement('strong'),note=document.createElement('small'),value=document.createElement('b');
+     tip.textContent=z.choice===k?'✓':'·';title.textContent=names[k];
+     note.textContent='得标 '+pct(a.win)+' · 亏损 '+pct(a.loss)+' · 平均成交 '+cash(a.price);
+     value.textContent=(a.net>0?'+':'')+a.net.toLocaleString('zh-CN')+' 币';
+     desc.append(title,note);row.append(tip,desc,value);el('plans').append(row);
+   }
+   set(el('rushcost'),'右侧为模拟平均净收益，已扣已投入费用和抢拍费。现在抢需 '+cash(z.fee)+' 币。'+(z.futureFee?'假设第三轮抢拍费 '+cash(z.futureFee)+' 币。':'')+'本轮等到下一轮 '+pct(z.reach)+'。蕾米埃尔'+(z.remielle==null?'未确认，按普通对手估计':z.remielle?'在场':'不在场')+'。'+(z.cardOption?'比较时扣掉放弃当前线索的预期收益 '+cash(z.cardOption)+'。':'')+(z.evidence?'按历史出价和加价幅度估计，':'按模拟对手估计，')+'未计后续自费买线索，模拟频率不代表实战胜率。');
+ }
+ mapPanel(x,g);
+ if(g)set(el('gapstat'),'内部未明 '+g.inner+' 格 · 尾部未明 '+g.tail+' 格。预计 A 级占 '+g.meanA+' 格，S 级及以上 '+g.meanRare+' 格，空置 '+g.meanEmpty+' 格。'+(g.inner?'全部为 A 级的模拟概率 '+pct(g.allA)+'。':''));
+ if(g && g.knownA!=null){
+  el('gapstat').textContent+=' 已知 A 共 '+g.knownA+' 格。'
+   +(g.orderedWeight && g.minRare?'假设优先填满前面的空位，已有一格物品前的 '+g.ordered+' 格中至少 '+g.minRare+' 格需要 S 级或以上。该假设权重 '+pct(g.orderedWeight)+'。':'')
+   +'模拟含 S 级及以上 '+pct(g.hasRare)+'，中位 '+g.rareCells[1]+' 格。';
+ }
+}
+let current;
+function show(x){
+ const badge=document.querySelector('header .place');
+ if(badge)badge.textContent=x.venue||'待确认';
+ const stockRoom=el('stockRoom');
+ if(stockRoom&&x.venue&&stockRoom.dataset.activeVenue!==x.venue){
+   stockRoom.dataset.activeVenue=x.venue;stockRoom.value=x.venue;
+   if(el('stockPanel').open)stockRoom.dispatchEvent(new Event('change'))
+ }
+ const final=x.phase==='bid'&&!x.archived;
+ showAnalysis(final?{}:x);
+ const cont=x.continuation;
+ el('odds').hidden=!cont||x.phase==='bid';
+ if(cont){
+    el('transition').replaceChildren();
+    for(const [label,p] of [['二进三',cont.p23],['三进四',cont.p34],['二进四',cont.both]]){
+       const chip=document.createElement('span');chip.textContent=label+'  '+pct(p);el('transition').append(chip)
+    }
+    set(el('oddsNote'),cont.auto?cont.room+' · 本地二进三 '+cont.r2.success+'/'+cont.r2.n+' 局，三进四 '+cont.r3.success+'/'+cont.r3.n+' 局。结合公开样本与已识别对手估计。未修正阵容前分别为 '+pct(cont.r2.base)+'、'+pct(cont.r3.base)+'。':'当前使用手动假设，可在设置切回自动。')
+ }
+ const strip=el('analysis'),rc=x.receipt;
+ strip.replaceChildren();strip.hidden=true;
+ function metric(name,value,chosen=false,signed=true){
+    const area=document.createElement('article'),label=document.createElement('small'),b=document.createElement('b');
+    area.classList.toggle('chosen',chosen);label.textContent=name;
+    b.textContent=typeof value==='number'?((value>0&&signed?'+':'')+value.toLocaleString('zh-CN')):'—';
+    if(signed)b.className=value>0?'up':value<0?'down':'';
+    area.append(label,b);strip.append(area);strip.hidden=false
+ }
+ if(x.valueOnly?.estimatedNet!=null){
+    metric('货值读数',x.valueOnly.value,false,false);metric('获拍者花费 · 推算',x.valueOnly.cost,false,false);metric('获拍者盈亏 · 推算',x.valueOnly.estimatedNet)
+ }else if(rc){
+    metric('实际货值',rc.value,false,false);metric('获拍者花费',rc.cost,false,false);metric(rc.won===true?'我方收益':'获拍者收益',rc.winnerNet)
+ }
+
+ current=x;render(document,x);if(popup&&!popup.closed)render(popup.document,x);
+ el('offers').hidden=!x.cards;el('list').replaceChildren();
+ for(const c of x.cards||[]){const d=document.createElement('div');d.className='card'+(c.slot===(x.slot||x.lotPriority||x.lotPending)?' chosen':'');d.innerHTML='<i></i><div><strong></strong><small></small></div><b class="profit"></b>';d.querySelector('i').textContent=c.slot;d.querySelector('strong').textContent=c.name;d.querySelector('small').textContent='当前 '+cash(c.fee)+' · '+(c.priceLabel||'参考上限 '+cash(c.budget))+' · '+c.why+(c.precision?(c.precision.oneItem?' · 单件信号下整箱模拟均方根误差 ':' · 模拟估值均方根误差 ')+cash(c.precision.before)+' → '+cash(c.precision.after)+' 币':'');d.querySelector('b').textContent=x.informationOnly?(c.slot===x.slot?'优先':''):c.gain==null?'待核对':(c.gain>=0?'+':'')+cash(c.gain);el('list').append(d)}
+ el('box').hidden=!x.phase||final;
+ el('tiles').textContent=x.layouts?'约 '+x.layouts+' 种有效摆法':'';
+ const changes=el('changes');changes.replaceChildren();
+ for(const item of [...(x.clueLog||[])].reverse()){
+   const row=document.createElement('article'),label=document.createElement('strong'),state=document.createElement('b'),sub=document.createElement('small');
+   row.classList.toggle('pending',!item.applied||!!item.partial);
+   label.textContent='R'+item.round+' '+item.source+' · '+item.label+(item.detail?'　'+item.detail:'');
+   state.textContent=item.status;
+   if(item.before&&item.after){
+     const a=item.before,b=item.after;
+     sub.textContent=(item.combined?'同时更新 · ':'')+'中位 '+cash(a[2])+' → '+cash(b[2])+'　80% 区间 '+cash(b[0])+' – '+cash(b[3])+'　'+(item.narrowed===0?'宽度不变':(item.narrowed>0?'收窄 ':'扩大 ')+cash(Math.abs(item.narrowed)));
+   }else sub.textContent=item.applied?'已更新分布 · 缺少可比较的上一步': '未用于当前估值，等待读数确认';
+   row.append(label,state,sub);
+   if(item.matches?.length){
+     const marks=document.createElement('small');
+     marks.textContent=item.matches.join('　·　');row.append(marks)
+   }
+   changes.append(row)
+ }
+ const records=x.clueLog?.length?[]:x.receipts?.length?x.receipts:(x.facts||[]);
+ el('facts').textContent='';
+ if(x.gridModel)el('facts').textContent+=x.gridModel==='contour-v2'?'格盘识别 · 二版模型 · '+(x.gridRuntime==='cuda'?'GPU':'CPU')+'。':'格盘识别 · 备用模型。'
+ if(x.gridRetained)el('facts').textContent+='　表情遮挡，其他格盘像素未变，沿用已确认轮廓。'
+ if(x.unitNote)el('facts').textContent+='　'+x.unitNote;
+ if(x.gridNote)el('facts').textContent+= '　'+x.gridNote;
+
+ if(x.scanGap?.guided){
+  const g=x.scanGap;
+  el('facts').textContent+='　内部 '+g.inner+' 格，尾部 '+g.tail+' 格。模型估计至少两件 S 的概率为 '+pct(g.multiS)+'。';
+ }else if(x.scanGap)el('facts').textContent+='　内部 '+x.scanGap.inner+' 格，尾部 '+x.scanGap.tail+' 格。优先填空假设的混合权重 '+pct(x.scanGap.mix)+'。';
+ if(x.archived&&x.bidPlan)el('facts').textContent+='　最低可报 '+cash(x.bidPlan.minimum)+' · '+x.bidPlan.reason;
+
+ if(x.refined)el('facts').textContent+='　后台加算 '+x.refined.draws+' 个候选，耗时 '+x.refined.ms+' ms，有效样本量 '+x.refined.before+' → '+x.refined.after+'。'
+ if(x.marketInfo){
+  const t=x.marketInfo
+  if(t.publicCloses)el('facts').textContent+='　'+t.room+'参考 '+t.publicCloses+' 局公开末价推算，个人同场历史 '+t.games+' 局。入场费 '+cash(x.entryFee)+' 已单独计入净收益。'
+  else el('facts').textContent+='　大众场历史共 '+t.games+' 局，识别到我方领拍后 '+t.own+' 次可判定结果，其中 '+t.yes+' 次有人接。可连续观察的 '+t.steps+' 次接价里，'+t.single+' 次只高一档。'
+ }
+ if(x.archived&&x.economics?.trial!=null){const e=x.economics;
+  if(e.evidence){
+    const t=e.evidence
+    el('facts').textContent+='　试报 '+cash(e.trial)+'，'+(t.exact?'历史同价 '+t.exact+' 次，其中 '+t.exactYes+' 次被接。':'自己在这个价位还没有有效记录。')+(t.extrapolated?'该价位超出我方历史样本范围，属于外推。':'')+'模型还参考相邻价位、轮次、当时格盘均值。'
+  }else el('facts').textContent+='　这条接价概率来自模拟。'
+  if(e.boardMean!=null&&e.marketMean===e.boardMean)el('facts').textContent+='　格盘均值 '+cash(e.boardMean)+'，对手报价仅用于估计跟价和返还。'
+  else if(e.marketMean!=null)el('facts').textContent+='　格盘线索均值 '+cash(e.boardMean)+'，结合对手报价后模拟均值 '+cash(e.marketMean)+'。'
+  el('facts').textContent+=(e.trial>e.minimum?'最低加一档至 '+cash(e.minimum)+'，预计接价 '+pct(e.minReply)+'，相对最低档跳价增益 '+cash(e.jumpGain)+'。':'');
+  el('facts').textContent+='　试报 '+cash(e.trial)+'，对手接价概率 '+pct(e.reply)+'，若这一口直接拍下预计净收益 '+cash(e.ifWon)+'，预计返还由 '+cash(e.stopRebate)+' 变为 '+cash(e.followRebate)+'。'+(e.rebateDriven?'本次正收益依赖对手接价，自己拍下可能亏损。':'');
+ }
+ if(x.correction)el('facts').textContent+='　参考此前 '+x.correction.n+' 局，校准前中位数 '+cash(x.correction.base);
+ if(x.initiator)el('facts').textContent+='　疑似抢拍 '+x.initiator.seat+'P '+(x.initiator.hero||'');
+ if(x.calibration?.n)el('facts').textContent+='　同轮同阶段历史区间命中 '+x.calibration.inside+'/'+x.calibration.n+'，贝叶斯覆盖估计 '+pct(x.calibration.cover)+(x.calibration.valueOnly?'，其中 '+x.calibration.valueOnly+' 局只有货值用于校准':'');
+ if(x.catalogueChecked)el('facts').textContent+='　品类小计通过物品表校验';
+ if(x.approxCategory)el('facts').textContent+='　品类小计仅做近似估值，未完成逐件校验';
+ if(x.priorInfo)el('facts').textContent+='　货值先验参考此前 '+x.priorInfo.n+' 局。';
+ if(x.joint?.length)el('facts').textContent+='　已同时核对 '+x.joint.length+' 条金额约束。';
+ if(x.unpricedArt?.length)el('facts').textContent+='　图标候选 '+x.unpricedArt.map(t=>t.name).join('、')+'，因格盘或线索待核对，未计价。';
+ if(x.coarse?.length)el('facts').textContent+='　部分小计按近似计算，尚未逐件求解。';
+ if(x.archived&&x.timePlan?.action==='watch'){
+   const t=x.timePlan;
+   el('facts').textContent+='　当前剩 '+t.seconds+' 秒，保留 '+x.remaining+' 次出价。按 '+t.examples+' 个对手连续报价间隔估计，操作窗口前再次变价的概率为 '+pct(t.chance)+'。若价格不变，预备 '+cash(t.ifUnchanged)+'，变价后重算。'
+ }
+ const text=el('facts').textContent.trim();el('facts').replaceChildren();
+ for(const item of x.identified||[]){
+    const row=document.createElement('span');row.className='up';
+    row.textContent='图标锁价 · '+item.name+'　'+item.q+' 级 · '+item.c+'　'+item.price.toLocaleString('zh-CN')+' 币';el('facts').append(row)
+ }
+ for(const msg of records.length?records:x.clueLog?.length?[]:['尚无已确认线索']){
+    const row=document.createElement('span');row.textContent=msg;el('facts').append(row)
+ }
+ if(text){const extra=document.createElement('span');extra.className='note';extra.textContent=text;el('facts').append(extra)}
+}
+function controls(){
+ el('start').disabled=!!stream||!ready;el('stop').disabled=!stream;el('pin').disabled=!ready;
+}
+function stop(msg='共享已停止',why='本局共享已停止。',end='manual',finished=null){
+ generation++;resetView();const note=summary();stat=null;const id=run;run='';if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;feed.srcObject=null;ctx.clearRect(0,0,852,480);
+ const stopped=generation;
+ function ended(j){if(stopped!==generation)return;saved(j,'已保存');if(el('logbook').open)reloadGames().catch(logError)}
+ if(finished)ended(finished);
+ else if(id)post('stop',null,id,end).then(x=>ended(x.journal)).catch(()=>{if(stopped===generation&&logId)ended({id:logId,ok:false})});
+ show({title:msg,reason:why+(note?'　'+note:'')+(id&&logId?'　日志 #'+logId.slice(-6):'')});controls();
+}
+// Keep at most one OCR job pending. Each pass uses the latest available frame.
+let lastVideo=-1,busy=false,pending=false,lastKey=null,stat;
+function resetView(){zeroOverride=false;retries=0;busy=false;pending=false;lastVideo=-1;lastKey=null;px.clearRect(0,0,852,480)}
+const probe=document.createElement('canvas');probe.width=852;probe.height=480;
+const px=probe.getContext('2d',{alpha:false,willReadFrequently:true});
+function marks(c){
+ return [[666,74,78,17],[689,12,63,20],[464,15,57,22],[320,14,65,26],[640,173,60,23],[640,269,60,23],[640,365,60,23],[286,437,69,26],[401,441,65,20],[686,121,72,17]]
+   .map(box=>c.getImageData(...box).data)
+}
+function changed(a,b){
+ return a.some((arr,j)=>{
+  let n=0;for(let i=0;i<arr.length;i+=4){
+   if(Math.abs(arr[i]-b[j][i])>65||Math.abs(arr[i+1]-b[j][i+1])>65||Math.abs(arr[i+2]-b[j][i+2])>65){
+    if(++n>=5)return true
+   }
+  }return false
+ })
+}
+function guard(x,key,latest){
+ if(!key)return x;
+ if(x.currentPrice&&changed([key[9]],[latest[9]])){
+   const {currentPrice,currentCover,rivalJump,...estimate}=x;
+   return estimate
+ }
+ if((x.cards||x.rush?.take)&&(changed([key[0]],[latest[0]])||changed(key.slice(2,x.rush?.take?9:7),latest.slice(2))))return {mode:'wait',title:'核对线索与费用',reason:'暂不花币，等候新画面'};
+ return x
+}
+function tally(x){
+ if(x.phase!=='bid')return;
+ stat.frames++;stat.elapsed.push(x.ms);
+ if(x.cap!=null)stat.exact++;
+}
+function summary(){
+ if(!stat?.frames)return '';
+ return '终拍 '+stat.frames+' 帧 · 已估值 '+stat.exact+' 帧'
+}
+function awake(g){
+ if(g!==generation||!stream)return;
+ if(Date.now()-started>900000)return stop('本次试用已到时',undefined,'timeout');
+ const videoId=feed.getVideoPlaybackQuality?.().totalVideoFrames||feed.currentTime;
+ if(feed.readyState<2||stream.getVideoTracks()[0].muted||videoId===lastVideo)return;
+ lastVideo=videoId;
+ // A stale recommendation must vanish while the new frame is being analyzed.
+ if((current?.currentPrice||current?.cards||current?.rush?.take)&&lastKey){
+  px.drawImage(feed,0,0,852,480);
+  const safe=guard(current,lastKey,marks(px));
+  if(safe!==current&&!(current.mode==='hold'&&safe.mode==='hold')){note(safe.cap?'withdraw':'budget',Date.now()-tick);show(safe)}
+ }
+ if(busy){if(pending)skipped++;pending=true;return}
+ void loop(g)
+}
+function monitor(g){
+ if(g!==generation||!stream)return;
+ if(feed.requestVideoFrameCallback)feed.requestVideoFrameCallback(()=>monitor(g));
+ awake(g)
+}
+function watchdog(){
+ if(!stream)return;
+ const age=Date.now()-tick;
+ if(age>1800&&current?.title!=='等待读数'){lastKey=null;note('frozen',age);show({title:'等待读数',reason:'旧建议已清空，请检查共享的游戏窗口。'})}
+ else if(age>550&&current?.currentPrice){
+   const {currentPrice,currentCover,rivalJump,...estimate}=current;
+   show(estimate)
+ }
+ else if(age>650&&(current?.cards||current?.rush?.take))show({mode:'wait',title:'核对费用',reason:'等待最新画面'})
+
+}
+async function loop(g){
+ if(g!==generation||!stream||busy)return;
+ const track=stream.getVideoTracks()[0],captured=Date.now();
+ const w=feed.videoWidth,h=feed.videoHeight;
+ if(w<750||h<430||Math.abs(w/h-16/9)>.085){if(current?.title!=='调整游戏显示比例')note('ratio');show({title:'调整游戏显示比例',reason:'请选择 16∶9 游戏窗口，推荐 1280 × 720 或更大。'});return}
+ busy=true;pending=false;
+ try{
+   ctx.drawImage(feed,0,0,852,480);ctx.fillRect(710,463,142,17);
+   const b=await new Promise(ok=>canvas.toBlob(ok,'image/jpeg',.96));if(g!==generation)return;
+   let x=await post('frame',b);if(g!==generation)return;
+   retries=0;
+   if(x.feeSource==='positive'||x.feeSource==='digits')zeroOverride=false;
+   lastSeq=x.seq;saved(x.journal,'记录中');
+   if(x.mode==='done')return stop(x.title,x.reason,'settle',x.journal);
+   const age=Date.now()-captured;
+   if(track.muted||age>1800){
+     note(track.muted?'muted':'slow',age);
+     if(!track.muted&&current?.title!=='等待读数')show({title:'等待读数',reason:'旧建议已清空，正在核对最新画面。'})
+   }
+   else{
+     const original=x;
+     lastKey=x.currentPrice||x.cards||x.rush?.take?marks(ctx):null;
+     if(lastKey){
+      px.drawImage(feed,0,0,852,480);
+      x=guard(x,lastKey,marks(px));
+      if(x.rivalJump&&age>550){const {rivalJump,...safe}=x;x=safe}
+      if((x.cards||x.rush?.take)&&age>650)x={mode:'wait',title:'核对费用',reason:'等待最新画面'}
+     }
+     x.ms=Date.now()-captured;tick=Date.now();tally(x);show(x);
+     note(x===original?'shown':x.cap?'hold':'budget',x.ms)
+   }
+ }catch(e){
+   if(g===generation){
+     lastKey=null;
+     if(++retries<=2){note('retry');show({title:'重读最新画面',reason:'本次识别未完成，已撤回旧建议。'})}
+     else{note('frame_error');stop('本地识别服务未响应','已停止共享，请重新打开助手。','error')}
+   }
+ }
+ finally{
+   if(g===generation){busy=false;if(pending&&!track.muted&&stream)void loop(g)}
+ }
+}
+el('start').onclick=async()=>{
+ let capture;
+ try{
+   capture=await navigator.mediaDevices.getDisplayMedia({video:{displaySurface:'window',frameRate:{ideal:15,max:20}},audio:false,monitorTypeSurfaces:'exclude',selfBrowserSurface:'exclude',surfaceSwitching:'exclude'});
+   const track=capture.getVideoTracks()[0];const surface=track.getSettings().displaySurface;
+   if(surface!=='window'){capture.getTracks().forEach(t=>t.stop());return stop('请选择单独窗口','为保护隐私，不接收整个桌面或浏览器标签页。')}
+   stream=capture;const g=++generation;started=tick=Date.now();resetView();stat={frames:0,exact:0,hold:0,elapsed:[]};controls();
+   track.onmute=()=>{if(g===generation){note('muted');show({title:'共享画面已暂停',reason:'请恢复游戏窗口。'})}};
+   track.onunmute=()=>{if(g===generation)note('resume')};
+   track.onended=()=>{if(g===generation)stop(undefined,undefined,'disconnected')};feed.srcObject=stream;await feed.play();
+   if(g!==generation)return;
+   const a=await post('start');if(g!==generation){post('stop',null,a.run,'disconnected').catch(()=>{});return}
+   notes=[];lastSeq=0;skipped=0;run=a.run;saved(a.journal,'记录中');show({title:'正在确认拍卖场次',reason:'请切回游戏。建议可通过置顶小窗查看。'});monitor(g)
+ }catch(e){if(capture)capture.getTracks().forEach(t=>t.stop());stop(e.name==='NotAllowedError'?'尚未共享':'无法启动看屏','请用 Edge 或 Chrome 选择游戏窗口。可随时停止。')}
+};
+el('stop').onclick=()=>stop();
+el('pin').onclick=async()=>{
+ try{
+  if(popup&&!popup.closed){popup.focus();return}
+  if(!window.documentPictureInPicture)throw Error();
+  popup=await window.documentPictureInPicture.requestWindow({width:454,height:530});
+  popup.document.head.append(document.querySelector('style').cloneNode(true));
+  popup.setInterval(()=>{if(stream&&run){watchdog();awake(generation)}},70);
+  popup.document.body.id='mini';popup.document.body.innerHTML='<div id="panel"></div><button>停止共享</button>';
+  const copy=el('hero').cloneNode(true);copy.querySelector('#chart').dataset.state='';popup.document.getElementById('panel').append(copy);
+  popup.document.querySelector('body > button').onclick=()=>stop();render(popup.document,current)
+ }catch(e){el('tip').textContent='当前浏览器未开启置顶小窗，请使用新版 Edge 或把此窗口放到副屏。'}
+};
+async function init(){
+ try{const r=await (await fetch('/ready',{cache:'no-store'})).json();
+ if(r.status==='loading')return setTimeout(init,600);
+ if(r.status!=='ready')throw Error();
+ ready=true;controls();show({title:'选择《绝区零》窗口',reason:'选择游戏窗口后，本机将开始分析画面。'})}
+ catch(e){show({title:'识别组件未就绪',reason:'请重新启动桌面助手，检查独立运行环境。'})}
+}
+setInterval(()=>{if(stream&&run){watchdog();if(!popup||popup.closed)awake(generation)}},120);
+setInterval(()=>{if(ready)post('ping').catch(()=>{})},18000);
+window.addEventListener('pagehide',()=>stop(undefined,undefined,'closed'));
+init();
+</script></html>

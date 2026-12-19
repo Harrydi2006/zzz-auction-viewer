@@ -1,0 +1,342 @@
+"""A pricing request contains only evidence visible at the current stage."""
+
+from dataclasses import dataclass
+
+from game_rules import PUBLIC
+from selection_evidence import Reveal, complete_groups, grade_sample
+
+from valuation.calibrate import adjust, price_prior, pooled_price
+
+from .posterior import gap_estimate
+
+
+@dataclass(frozen=True)
+class Evidence:
+    closed: str
+    tiles: tuple
+    facts: tuple
+    bias: tuple
+    confirmed: bool = False
+    reveal: Reveal = Reveal()
+    scene: str = ""
+
+    @classmethod
+    def capture(cls, closed, tiles, facts, bias, *, confirmed=None, reveal=Reveal(), scene=""):
+        # A dashed one-cell category marker is evidence of coverage only.
+        # Never mutate the caller's snapshots or price it as a 1x1 object.
+        tiles = [
+            ({k: v for k, v in t.items() if k not in ("w", "h")} if t.get("dashed") else t)
+            for t in tiles
+        ]
+        confirmed = confirmed is not False and confirmed_grid(closed, tiles)
+        if closed:
+            reveal = Reveal()
+        elif reveal.categories:
+            groups = complete_groups(tiles)
+            reveal = Reveal(tuple(sorted(set(reveal.categories).intersection(groups))))
+        elif reveal.random_grades and not grade_sample(tiles):
+            reveal = Reveal()
+        return cls(
+            closed,
+            tuple(tuple(t.items()) for t in tiles),
+            tuple(facts.items()),
+            tuple(bias),
+            confirmed,
+            reveal,
+            scene,
+        )
+
+    @property
+    def key(self):
+        # A won card retires the menu, not a still-identical lot posterior.
+        # Receipt metadata stays on the request for the live audit.
+        stage = "1/lot" if self.scene == "1/won" else self.scene
+        return (
+            self.closed,
+            tuple(tuple(sorted(t)) for t in self.tiles),
+            tuple(sorted(self.facts)),
+            self.bias,
+            self.confirmed,
+        ) + ((self.reveal,) if self.scene or self.reveal != Reveal() else ()) + (
+            (stage,) if stage else ()
+        )
+
+    @staticmethod
+    def recorded(state):
+        return dict(reveal=Reveal.recorded(state))
+
+    @staticmethod
+    def reveal_from_key(key):
+        return Reveal(*key[5]) if len(key) > 5 else Reveal()
+
+    @staticmethod
+    def scene_from_key(key):
+        return key[6] if len(key) > 6 else ""
+
+    def estimate(self, bank, values, opponents, samples=224, *, seed=259831, recover=True, for_pool=False):
+        post = self.raw_estimate(bank, values, opponents, samples, seed=seed, recover=recover)
+        empirical = getattr(bank, "empirical_prior", None)
+        def apply_weights(raw):
+            if not supported(raw) or raw.get("cellPrice"):
+                return raw
+            # Only frozen wealthy stream jobs may take this shortcut. The
+            # later models cannot restore price_prior. Leave the rejection
+            # visible to Routes, without evaluating three unused models.
+            sig = getattr(bank, "stream_signature", None)
+            if (empirical is not None and pooled_price.get() and sig and sig[-1]
+                    and not raw.get("priorInfo") and (self.closed or self.tiles or self.facts)):
+                return raw
+            current = empirical.condition(raw, self) if empirical is not None else raw
+            if hasattr(bank, "hybrid_rows"):
+                from shadow import live_estimate
+                current = live_estimate(bank, current, self)
+            if getattr(bank, "box_law", None):
+                from .box_law import condition
+                current = condition(bank, current, self)
+            layers = current.pop("_temperatureLayers", None)
+            if layers is not None:
+                from .box_law import temperature
+                current = temperature(current, self, layers)
+            return current
+
+        if empirical is not None:
+            if not (self.closed or self.tiles or self.facts):
+                # Historical gross has no item identities. Keep the joint
+                # solver draws separate for menus and future-skill scenarios.
+                result = empirical.opening()
+                result.update(opponents=opponents, floor=0, closed="", seen=set())
+                if supported(post):
+                    result["openingDraws"] = apply_weights(post)
+                return result
+        current = apply_weights(post)
+        if self.scene and not for_pool:
+            from .scene_live import apply
+            return apply(bank, current, self)
+        return current
+
+    def raw_estimate(self, bank, values, opponents, samples=224, *, seed=259831, recover=True):
+        # A closed category inferred from the skill is a hypothesis about
+        # selection, unlike a directly read subtotal. Try it on isolated layouts.
+        # If unsupported, preserve every actual price, label and footprint.
+        cats = self.reveal.categories
+        if not (cats and hasattr(bank, "layout") and bank.room != PUBLIC.name):
+            return self._estimate(bank, values, opponents, samples, seed, recover)
+        from .disclosure import restrict
+        from .conditioned import Budget
+
+        tiles = [dict(t) for t in self.tiles]
+        for weighted in (True, False):
+            restricted = restrict(bank, tiles, cats, weighted)
+            try:
+                post = self._estimate(restricted, values, opponents, samples, seed, False)
+            except (Budget, ValueError):
+                continue
+            if supported(post):
+                if post.get("solver") != "unit-price":
+                    post.update(completeCategories=cats, categoryWeighted=weighted)
+                return post
+        plain = self._estimate(bank, values, opponents, samples, seed, recover)
+        if plain:
+            plain["unconfirmedCategories"] = cats
+        return plain
+
+    def _estimate(self, bank, values, opponents, samples, seed, recover):
+        from .cell_price import amounts, marginal
+
+        numeric = None
+        facts = dict(self.facts)
+        if 8002 in facts and hasattr(bank, "layout"):
+            support = amounts([dict(t) for t in self.tiles], facts, self.closed)
+            numeric = marginal(bank, facts, support, opponents, self.closed)
+            # A singleton is an algebraic result. It doesn't need a
+            # simulated invoice or a minimum number of sampled layouts.
+            if numeric["cellPrice"]["exact"]:
+                return numeric
+        # Never give a solver or background worker the mutable live board.
+        def solve(size, **options):
+            if self.reveal.random_grades:
+                options["random_grades"] = True
+            return compute(
+                bank,
+                [dict(t) for t in self.tiles],
+                dict(self.facts),
+                self.closed,
+                self.bias,
+                values,
+                opponents,
+                n=size,
+                confirmed=self.confirmed,
+                seed=seed,
+                **options,
+            )
+
+        # Keep a previously validated fallback budget for sparse standalone
+        # six-cell means if the first joint solve provides too few worlds.
+        fallback = size = samples
+        if samples == 224 and 8519 in facts and self.tiles and hasattr(bank, "layout"):
+            from .spatial import six_guide
+            counts = six_guide(bank.layout.items, facts, self.closed)
+            if counts and all(dict(t).get("w") for t in self.tiles):
+                # Visible six-cell rectangles no longer need to be generated.
+                fixed = sum(t.get("w", 0)*t.get("h", 0) == 6 for t in map(dict, self.tiles)
+                            if not t.get("region"))
+                fallback = 1344 if fixed >= 3 else 2688
+        # A size equality and unknown category membership can intersect.
+        # On an open board, one intermediate pass avoids paying separately
+        # for the preview and the full recovery. Keep explicit replay budgets.
+        if size == 224 and not self.closed and self.tiles and numeric is None:
+            from .constraints import Plan
+
+            scopes = Plan(facts).scopes
+            if any(s.axis == 5 and s.mean for s in scopes) and any(
+                s.axis == 3 for s in scopes
+            ):
+                size = 640
+            elif facts.keys() & {8102, 8103, 8104, 8105} and scopes and all(
+                s.axis == 3 and s.mean for s in scopes
+            ):
+                # An active grade area reduces the number of complete
+                # geometries available for each category. For multiple
+                # means go directly to the existing recovery budget once.
+                size = size + size // 2 if len(scopes) == 1 else 896
+        first = solve(size)
+        if fallback > size and not supported(first):
+            size = fallback
+            first = solve(size)
+        if first and size != samples:
+            first["initialBudget"] = size
+        if numeric is not None and not supported(first):
+            return numeric
+        # Live non-bid stages use the same recovery pass off the UI thread.
+        # Never increase the odds of an infeasible sample or lower ESS gates.
+        marked = any("topCell" in dict(row) for row in self.tiles)
+        if recover and samples == 224 and self.tiles and (self.facts or marked) and not supported(first):
+            # A confirmed subtotal can carry a grade that is still hidden.
+            # Recondition memberships before paying for a larger blind pass.
+            if not self.closed and all(dict(t).get("w") and not dict(t).get("region") for t in self.tiles):
+                from .constraints import Plan
+                scopes = Plan(facts).scopes
+                axes = {s.axis for s in scopes}
+                mix = axes == {2, 3} and all(s.axis != 3 or s.total is not None for s in scopes)
+                pair = axes == {3} and len(scopes)==2 and all(s.mean for s in scopes)
+                if (mix or pair) and not facts.keys() & {8102,8103,8104,8105}:
+                    from .conditioned import Budget
+                    try:
+                        # A paired mean allocates only a quarter of the
+                        # request to distinct parents. Budget for both.
+                        projected = solve(samples * (2 if pair else 1), quality=True)
+                    except Budget:
+                        projected = None
+                    if supported(projected):
+                        projected["recoveredFrom"] = first["ess"] if first else 0
+                        return projected
+            deep = first if size == 896 else solve(3584 if size > 896 else 896)
+            if size <= 896 and not supported(deep) and (self.confirmed or marked):
+                deep = solve(3584)
+            if supported(deep):
+                deep["recoveredFrom"] = first["ess"] if first else 0
+                return deep
+        return first
+
+
+def confirmed_grid(closed, tiles, disputed=False, audit=None):
+    """Observed completeness, not an inference from the number of empty cells."""
+    flags = audit or {}
+    return bool(
+        closed in ("CB", "CBA")
+        and tiles
+        and not disputed
+        and not any(
+            flags.get(k)
+            for k in (
+                "verified_subset",
+                "unstable_grid",
+                "unverified_rare",
+                "deferred_marks",
+            )
+        )
+        and (
+            all(
+                t.get("w")
+                and t.get("h")
+                and (t.get("q") or (closed == "CBA" and t.get("c")))
+                and not t.get("region")
+                and not t.get("dashed")
+                for t in tiles
+            )
+            or (
+                closed == "CB"
+                and all(any(t.get("q") == g and t.get("w") for t in tiles) for g in closed)
+                and all(
+                    not t.get("region")
+                    and (t.get("w") or t.get("c") or t.get("q"))
+                    and (t.get("q") not in tuple(closed) or t.get("w"))
+                    for t in tiles
+                )
+            )
+        )
+    )
+
+
+def calibration_bias(phase, round_no, hero, closed, disputed, audit, learned):
+    reliable = not disputed and not any(
+        audit.get(k) for k in ("unstable_grid", "unverified_rare", "deferred_marks")
+    )
+    if phase == "bid" and round_no == 4 and hero == 2 and closed == "CBA" and reliable:
+        return learned
+    return (0, 0.0)
+
+
+def supported(post):
+    if post and post.get("solver") == "unit-price":
+        return bool(post["cellPrice"]["cells"])
+    return bool(post and post["ess"] >= 10 and post.get("layouts", 100) >= 5)
+
+
+def compute(
+    bank,
+    tiles,
+    facts,
+    closed,
+    bias,
+    room_values,
+    model,
+    n=224,
+    *,
+    confirmed=None,
+    seed=259831,
+    quality=False,
+    random_grades=False,
+):
+    market_rules = getattr(model, "rules", None)
+    if market_rules is not None and market_rules.name != bank.room:
+        raise ValueError("场次与估值先验不一致")
+    confirmed = confirmed is not False and confirmed_grid(closed, tiles)
+    options={"quality":True} if quality else {}
+    post = bank.estimate(tiles, facts, closed, samples=n, confirmed=confirmed, seed=seed, **options)
+    if not post:
+        return
+    if random_grades and supported(post) and grade_sample(tiles):
+        from .disclosure import random_grade_prior
+        random_grade_prior(bank, post, tiles, facts)
+    if room_values:
+        price_prior(bank, post, room_values, component=pooled_price.get())
+        if closed == "CB" and post.get("priorInfo"):
+            post["packing"] = gap_estimate(tiles, post, facts)
+    if closed in ("CB", "CBA"):
+        from .order import adjust_tail, lower_bound
+
+        adjust_tail(post, tiles, facts, getattr(bank, "tail_history", None))
+        if post.get("tailCalibration"):
+            post["packing"] = gap_estimate(tiles, post, facts)
+        minimum = None if post.get("ordered") else lower_bound(tiles, closed, facts)
+        if minimum:
+            post["minGapItems"] = minimum
+    if bias[0] >= 3:
+        adjust(post, bias)
+    if post.get("gradeGuide"):
+        from .quality import effective
+        effective(post)
+    if model is not None:
+        post["opponents"] = model
+    return post

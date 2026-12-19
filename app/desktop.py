@@ -1,0 +1,351 @@
+"""Window-only observer. No desktop capture, keyboard hooks or input automation."""
+import ctypes,os,sys,time,threading,json,traceback
+from pathlib import Path
+from viewer_version import VERSION
+# The policy tables are small. Do not fan out BLAS worker teams in the
+# game process's vicinity. This variable only affects this helper process.
+os.environ['OPENBLAS_NUM_THREADS']='1'
+APP=Path(__file__).resolve().parent
+HOME=Path(os.environ["LOCALAPPDATA"])/"AuctionViewerStandalone"
+NATIVE=HOME/"native"
+NATIVE.mkdir(parents=True,exist_ok=True)
+if not sys.stdout:sys.stdout=open(os.devnull,'w')
+if not sys.stderr:sys.stderr=open(os.devnull,'w')
+def save(file,values):
+    try:
+        path=NATIVE/file;tmp=path.with_suffix('.tmp')
+        tmp.write_text(json.dumps(values,ensure_ascii=False),encoding='utf8')
+        tmp.replace(path)
+        return True
+    except OSError:return False
+def failure(exc):
+    save('desktop-error.json',dict(version=VERSION,type=type(exc).__name__,
+         trace=[(Path(f.filename).name,f.lineno,f.name)for f in traceback.extract_tb(exc.__traceback__)[-8:]]))
+if __name__ != '__mp_main__':
+    try:
+        from window_scale import initialize
+        initialize()
+        import tkinter as tk
+        from reader import Reader
+        from contour_v2 import decoder
+        from desktop_core import still_in_view,ReaderCommands,CaptureSession,Rounds,position,status,guard_view,price_retry,upgrade_ready
+        from native_capture import WindowFeed,boxes,foreground,find_game,game,u,pid
+        from strip import Strip
+        from alerts import Tracker,Player,NOTES,LABELS
+    except BaseException as exc:
+        failure(exc)
+        raise
+
+def preferences():
+    defaults=dict(role='auto',reach='auto',reachVersion=2,alpha=90,paused=False,sound=True)
+    try:
+        src=json.loads((NATIVE/'preferences.json').read_text(encoding='utf8'))
+        for k,allowed in dict(role=['auto','miyabi','general'],reach=['auto','50','80','95'],alpha=[75,90,100],paused=[True,False],sound=[True,False]).items():
+            if k=='reach' and src.get('reachVersion')!=2:continue
+            if type(src.get(k))==type(defaults[k]) and src[k] in allowed:defaults[k]=src[k]
+    except (OSError,ValueError,KeyError,TypeError):pass
+    return defaults
+
+class Analyzer:
+    """Single owner of Reader. Drop superseded frames instead of accumulating a queue."""
+    def __init__(self,feed,prefs,folder=None):
+        # OCR and capture repeatedly re-enter Python while a background
+        # layout search is running. Keep the interpreter handoff short.
+        sys.setswitchinterval(min(.001,sys.getswitchinterval()))
+        self.feed=feed;self.result=None;self.prefs=prefs;self.epoch=0
+        self.running=True;self.enabled=False;self.reset_at=0;self.reason='shutdown'
+        self.rounds=Rounds(Reader(),folder,defer=True)
+        self.rounds.log.monitor = os.getenv("AUCTION_PERF_LOG", "0") != "0"
+        from box_stream import Stream
+        self.stream=self.rounds.reader.stream=Stream()
+        if os.getenv("AUCTION_PEER","0")!="0" and folder is None:
+            self.stream.attach(NATIVE/"sampler-peer.json")
+        self.price_wake=threading.Event()
+        self.commands=ReaderCommands()
+        self.options=(prefs["role"],prefs["reach"])
+        self.thread=threading.Thread(target=self.loop,daemon=True);self.thread.start()
+    def change(self,enabled,reason=None):
+        self.enabled=False;self.epoch+=1
+        self.result=None
+        if reason:
+            self.reason=reason;self.reset_at=self.epoch
+        self.options=(self.prefs["role"],self.prefs["reach"])
+        self.after=time.monotonic()
+        self.enabled=enabled;self.feed.event.set()
+    def settlement(self,stamp,small,client):
+        # Only the verified game client can reach this callback. The raw
+        # buffer expires on return; the journal owns its snapshot.
+        if not self.enabled or not self.rounds.active:
+            return
+        archive=self.rounds.log.settlement_image
+        if archive is not None and self.rounds.reader.stage(small)=="settle":
+            archive.observe(stamp,small,client)
+
+    def loop(self):
+        prev=0;handled=0
+        try:
+            decoder.enable_cuda()
+            while self.running:
+                self.feed.event.wait(.35);self.feed.event.clear()
+                epoch=self.epoch
+                if self.reset_at!=handled:
+                    handled=self.reset_at;self.rounds.close(self.reason)
+                self.commands.apply(self.rounds)
+                p=self.feed.packet
+                if not self.enabled or not p or p[0]<=self.after or p[0]<=prev:continue
+                stamp,im,key=p;prev=stamp
+                if time.monotonic()-stamp>.65:continue
+                try:
+                    stream=self.feed.current
+                    if stream is not None and stream.settlement_observer is None:
+                        stream.settlement_observer=lambda ts,small,client,owner=stream: (
+                            self.settlement(ts,small,client) if self.feed.current is owner else None)
+                    x=self.rounds.feed(im,*self.options)
+                    reader=self.rounds.reader
+                    recognition=0.
+                    if self.rounds.active and reader.phase in ("buy","lot") and "ms" in x:
+                        recognition=getattr(reader,"recognition_cpu",0.)
+                    self.stream.latency(time.monotonic()-stamp,recognition)
+                except Exception as exc:
+                    failure(exc);x=status('重新核对画面','本帧无法识别，已撤回建议')
+                if self.epoch==epoch and self.enabled:
+                    self.result=(epoch,x,key,stamp)
+                # Background lobby detection is deliberately cheap.
+                if not self.rounds.active:time.sleep(.18)
+                elif x.get('phase')=='bid' and 'cap' in x:
+                    # A changed digit can invalidate a quote while we sleep.
+                    # Wake only for a newer capture, never replay old pixels.
+                    self.price_wake.wait(.08)
+                    self.price_wake.clear()
+                elif x.get('phase')!='lot':time.sleep(.04)
+        finally:
+            decoder.close()
+            self.rounds.close('shutdown')
+            self.stream.close()
+    def close(self):
+        self.running=False;self.feed.event.set()
+        self.thread.join(6)
+        # The serial writer owns file handles until its queue drains.
+        # Interpreter shutdown also waits for outstanding executor tasks.
+
+class Viewer:
+    def __init__(self,root):
+        self.root=root;self.prefs=preferences();self.strip=Strip(root,self.action)
+        self.cues=Tracker();self.audio=Player();self.demo=0
+        self.root.report_callback_exception=self.on_error
+        self.feed=CaptureSession(WindowFeed);self.worker=Analyzer(self.feed,self.prefs)
+        self.rounds=self.worker.rounds
+        self.target=None;self.last_hw=0;self.next_find=0;self.last_check=0;self.next_start=0
+        self.fore=False;self.force_until=0;self.last_shape=None;self.started=0
+        self.note='';self.pending=False;self.last_action=None;self.panel=None
+        self.review=None;self.latest=status('启动中');self.last_status=None;self.stopping=False;self.code=0
+        self.root.protocol('WM_DELETE_WINDOW',self.finish)
+    def on_error(self,typ,exc,tb):
+        failure(exc);self.finish(1)
+    def finish(self,code=0):
+        if self.stopping:return
+        self.stopping=True;self.code=code
+        self.audio.put(None)
+        self.strip.hide();self.feed.stop();self.worker.close()
+        if self.panel:self.panel.close()
+        self.report('updating' if code==77 else 'closed')
+        self.root.destroy()
+    def report(self,state):
+        value=dict(version=VERSION,state=state,pid=os.getpid(),target=bool(self.target),
+                   capture=bool(self.feed.ctrl),active=self.rounds.active,match=self.rounds.match,
+                   gridError=((self.latest.get('journal') or {}).get('grid') or {}).get('error'),
+                   sound=self.prefs['sound'],soundError=self.audio.error,vision=decoder.status(),
+                   market=(self.latest.get('marketInfo') or None),
+                   update=self.pending,screen=[u.GetSystemMetrics(0),u.GetSystemMetrics(1)],
+                   geometry=self.feed.geometry,stage=self.rounds.detected if self.feed.packet else None,
+                   mode=self.latest.get('mode'),reader_alive=self.worker.thread.is_alive())
+        peer=self.worker.stream.peer
+        if peer:
+            self.worker.stream.game_active=self.rounds.active
+            value['peer']=peer.status()
+        value['saving']=sum(not f.done() for f in self.rounds.log.pending.copy())
+        if self.last_status!=value and save('status.json',value):
+            self.last_status=value
+    def choose(self,k,v):
+        self.prefs[k]=v;save('preferences.json',self.prefs)
+        if k in ('role','reach'):self.worker.change(self.worker.enabled)
+    def action(self,key):
+        if key=='sound':
+            self.choose('sound',not self.prefs['sound'])
+            if not self.prefs['sound']:self.audio.cancel()
+            return
+        if key=='preview':
+            self.audio.put(tuple(NOTES)[self.demo%len(NOTES)])
+            self.demo+=1
+            return
+        if isinstance(key,tuple) and key[0]=='choose':
+            _,k,v=key
+            if k=='opponent':self.set_opponent(v)
+            elif self.prefs[k]!=v:self.choose(k,v)
+            return
+        if self.strip.menu and key in ('prefs','expand','clear'):
+            self.strip.menu=None
+            self.strip.expanded=self.strip.before if key!='expand' else False
+            if key=='clear':self.detach('manual')
+            return
+        if key=='exit':self.finish();return
+        if key=='pause':
+            self.choose('paused',not self.prefs['paused'])
+            self.detach('manual');self.next_find=0;self.next_start=0
+        if key=='expand':
+            self.strip.expanded=not self.strip.expanded
+        if key=='reset':self.strip.fixed=None
+        if key=='zero' and (self.latest.get('allowZero') or self.latest.get('feeSource')=='confirmed_zero'):
+            self.worker.commands.send(self.latest.get('match'),'zero')
+            self.worker.change(self.worker.enabled)
+        if key=='details':
+            from details import Panel
+            if not self.panel:self.panel=Panel(self.rounds,self.detail_snapshot)
+            self.panel.show()
+        if key=='prefs':
+            self.strip.before=self.strip.expanded
+            self.strip.expanded=True
+            self.strip.menu=(self.prefs.copy(),self.rounds.active,self.rounds.reader.remielle)
+    def detail_snapshot(self):
+        if not self.fore and self.rounds.active and self.review and self.review.get('match')==self.rounds.match:
+            view={k:v for k,v in self.review.items() if k not in ('slot','bid','highest','risk','cap','remaining','allowZero','economics','bidPlan')}
+            view.update(mode='read',title='切出游戏前的快照',reason='仅供回看 · 切回游戏后重新核价',archived=True)
+            return view
+        return self.latest
+    def set_opponent(self,v):
+        if self.rounds.active:
+            self.worker.commands.send(self.rounds.match,'opponent',v)
+            self.worker.change(self.worker.enabled)
+    def detach(self,reason):
+        self.worker.change(False,reason);self.feed.stop()
+        self.latest=status('重新连接中');self.target=None;self.fore=False
+        self.note='';self.last_shape=None;self.strip.fixed=None
+    def connect(self,now):
+        if self.prefs['paused']:return
+        if now>=self.next_find:
+            self.next_find=now+.8
+            hw=find_game()
+            if self.target and (hw!=self.target or not game(self.target) or self.last_hw!=pid(self.target)):
+                self.detach('disconnected')
+            if hw and not self.target:
+                self.target=hw;self.last_hw=pid(hw);self.next_start=0
+        if not self.target:return
+        front=foreground()
+        # The same verified game HWND remains the sole capture source.
+        # Visiting the local detail page must not tear down the stream.
+        reviewing=bool(self.panel and self.panel.focused())
+        fore=still_in_view(front,self.target,self.strip.hwnd,reviewing,u.IsIconic(self.target),
+                           self.fore,self.strip.last_press,now)
+        if not fore:
+            if self.fore:
+                self.worker.change(False);self.feed.stop();self.fore=False
+            if self.rounds.active and now-self.rounds.last_seen>60:self.worker.change(False,'idle')
+            return
+        self.fore=True
+        if self.feed.ctrl:
+            self.feed.poll(self.target,now)
+            age=now-(self.feed.packet[0] if self.feed.packet else self.started)
+            if age>6 and not (self.feed.error or '').startswith('请将'):
+                self.worker.change(False);self.feed.stop();self.next_start=now+1
+                self.note='未收到新画面，正在重连'
+        if not self.feed.ctrl and now>=self.next_start:
+            connected=self.feed.poll(self.target,now)
+            if connected:
+                self.started=now;self.note=''
+                self.worker.change(True)
+            elif connected is False:
+                self.next_start=now+1
+                self.note=self.feed.error
+    def snapshot(self,now):
+        if self.prefs['paused']:return status('已暂停','已停止读取 · 点继续自动连接')
+        if not self.target:return status('等待《绝区零》','打开游戏，进入拍卖后自动识别')
+        if not self.fore:return status('等待切回游戏','游戏在后台，已停止读取')
+        if self.note or self.feed.error:return status('正在连接窗口',self.note or self.feed.error)
+        result=self.worker.result;packet=self.feed.packet
+        if not self.worker.thread.is_alive():return status('识别线程已停止','请退出助手再打开')
+        if not result or not packet or result[0]!=self.worker.epoch:
+            return status('已连接游戏','等候拍卖画面 · 建议使用 16∶9 无边框')
+        _,x,original,stamp=result
+        age=now-stamp
+        view=guard_view(x,original,packet[2],age)
+        action=('shown' if view is x else 'hold' if view.get('cap') else 'stale' if age>1.8 else 'budget')
+        if packet[0] > stamp and price_retry(x, view):
+            self.worker.price_wake.set()
+            self.retry_price = True
+        key=stamp,action
+        if key!=self.last_action:self.ack=(key,x,action,stamp)
+        return view
+    def refresh(self):
+        if self.stopping:return
+        now=time.monotonic()
+        if now-self.last_check>=1:
+            self.last_check=now
+            flag=NATIVE/'show.flag'
+            if flag.exists():
+                try:flag.unlink()
+                except OSError:pass
+                self.force_until=now+12;self.strip.fixed=None;self.strip.hide()
+            self.pending=upgrade_ready(HOME,VERSION,False)
+            if self.pending and not self.rounds.active and all(f.done() for f in self.rounds.log.pending.copy()):
+                self.finish(77);return
+        self.connect(now)
+        self.ack=None
+        self.retry_price=False
+        self.latest=self.snapshot(time.monotonic())
+        if self.fore and self.latest.get('q'):self.review=self.latest
+        if not self.rounds.active or self.prefs['paused']:self.review=None
+        self.report('paused' if self.prefs['paused'] else 'waiting' if not self.target else
+                    'background' if not self.fore else 'connected' if self.feed.packet else 'connecting')
+        box=boxes(self.target) if self.target and self.fore else None
+        viewing=bool(self.panel and self.panel.focused() and not self.prefs['paused'])
+        if self.target and not box and now>self.force_until and not viewing:self.strip.hide()
+        else:
+            if box:
+                client,work,_=box
+                shape=(client,work)
+                if self.last_shape!=shape:self.strip.fixed=None;self.last_shape=shape
+                loc=position(client,work,self.strip.expanded)
+            else:
+                w=u.GetSystemMetrics(0);h=u.GetSystemMetrics(1);work=(0,0,w,h)
+                s=max(.8,min(1.5,h/1080,(w-30)/632))
+                W=round(632*s);H=round((304 if self.strip.expanded else 132)*s)
+                loc=(w-W-14,16,W,H,s)
+            compact=(not self.strip.expanded and not self.rounds.active and not self.note and not self.feed.error
+                     and not self.latest.get('phase') and self.latest.get('mode')!='done'
+                     and self.latest.get('title') in ('已暂停','等待《绝区零》','等待切回游戏','已连接游戏','等待下一局','发现拍卖界面'))
+            if compact:
+                x,y,w,h,s=loc
+                W,H=round(368*s),round(38*s)
+                loc=(x+(w-W)//2 if box else x+w-W,y,W,H,s)
+            if self.strip.menu:
+                preview=LABELS[tuple(NOTES)[self.demo%len(NOTES)]]
+                self.strip.menu=(dict(self.prefs,preview=preview),self.rounds.active,self.rounds.reader.remielle)
+            self.strip.place(loc,work,bool(box) or viewing or now<self.force_until,self.prefs['alpha'])
+            if compact:
+                label=('助手 · 已暂停' if self.prefs['paused'] else '等待《绝区零》' if not self.target else
+                       '切回游戏后继续' if not self.fore else '正在核对拍卖阶段' if self.rounds.candidate else
+                       '已连接 · 等待下局' if self.rounds.after else '已连接 · 未见拍卖面板')
+                self.strip.compact(label,self.prefs['paused'])
+            else:self.strip.draw(self.latest,self.prefs['paused'],self.pending)
+            if self.ack:
+                self.last_action,data,action,stamp=self.ack
+                enabled=(action=='shown' and self.prefs['sound'] and self.rounds.active and
+                         data.get('match')==self.rounds.match and self.fore and bool(box) and
+                         not self.strip.menu and not self.prefs['paused'] and not compact)
+                cue=self.cues.observe(data,time.monotonic(),enabled)
+                if cue:self.audio.put(cue)
+                self.rounds.ack(data,action,max(0,round(1000*(time.monotonic()-stamp))),cue=cue)
+        self.root.after((20 if self.retry_price else 55) if self.fore else 350,self.refresh)
+
+def main():
+    root=tk.Tk()
+    viewer=Viewer(root)
+    viewer.refresh()
+    root.mainloop()
+    return viewer.code
+
+if __name__=='__main__':
+    try:code=main()
+    except Exception as exc:failure(exc);raise
+    sys.exit(code)
+

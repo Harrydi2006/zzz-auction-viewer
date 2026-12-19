@@ -1,0 +1,312 @@
+"""Score the current offers. Never choose a slot from an incomplete menu."""
+
+from game_rules import CARDS, coins, txt
+from presentation import out
+from .information import quote, SPARSE_QUOTE
+
+
+def quote_ids(phase, rows):
+    """A uniform grade draw can be subsampled to any smaller draw from the same pool."""
+    ids = tuple(k for k, _, _ in rows)
+    if (phase != "buy" or len(ids) != 3 or len(set(ids)) != 3
+            or len({fee for _, fee, _ in rows}) != 1
+            or any(k not in CARDS or given or not fee or fee <= 0 or fee % 100
+                   for k, fee, given in rows)):
+        return ids
+    draws = {k: CARDS[k]["args"][1] for k in ids
+             if CARDS[k]["f"] == 2 and CARDS[k]["args"][0] == 2}
+    largest = max(draws.values(), default=0)
+    return tuple(k for k in ids if draws.get(k, largest) == largest)
+
+
+def offer_rows(offers):
+    return [(c.get("id"), c.get("price"), c.get("given")) for c in offers]
+
+
+def choose(bank, post, phase, r, rows, reach, spent, context=None):
+    info = dict(context or {})
+    menu, prices = post.get("_purchase", (None, {}))
+    active = quote_ids(phase, rows)
+    if phase not in ("buy","lot") or menu != (r, active, reach, spent,phase):
+        prices = {}
+    picks = []
+    missing = []
+    for j, (k, price, given) in enumerate(rows):
+        if not k or sum(other == k for other, _, _ in rows) > 1:
+            missing.append(str(j + 1) + " 名称")
+            picks.append(
+                dict(
+                    slot=j + 1,
+                    name="核对卡名",
+                    fee=price,
+                    budget=None,
+                    gain=None,
+                    why="暂不选择这张卡",
+                    priceLabel="待确认",
+                )
+            )
+            continue
+        if k not in active:
+            picks.append(dict(slot=j+1, name=txt(k), fee=price, budget=None, gain=None,
+                              dominated=True, priceLabel="同价件数少", why="同价可看更多件的品质"))
+            continue
+        if k in prices:
+            budget, why, precision, caps = prices[k]
+        else:
+            budget, why = quote(bank, k, post, r, reach, spent)
+            precision = post.get("_precision", {}).get(k)
+            caps = []
+        if precision and ("_countPolicy" in precision or "_capTable" in precision):
+            precision = {k:v for k,v in precision.items() if not k.startswith("_")}
+        hint = (
+            "上限 " + format(budget, ",")
+            if budget
+            else ("收益未检出" if precision else "样本不足" if "样本不足" in why else "暂无增益")
+        )
+        if precision and precision.get("oneItem") and budget:
+            drop = precision["before"] - precision["after"]
+            if drop > 0:
+                why = f"估值误差降 {drop:,} · 预计增收 {budget:,}"
+        if precision and precision.get("jointDraw") and budget:
+            count=precision["jointDraw"]
+            outcomes=precision.get("outcomes")
+            method=f"{outcomes} 种组合" if outcomes else "不重复抽取"
+            if "hitRare" in precision:
+                method+=f" · 至少一件 S 及以上约 {precision['hitRare']:.1%}"
+            why=f"{count} 件合看 · {method} · 模型估计增收 {budget:,} 币"
+        if precision and precision.get("ignoredOutline") and budget:
+            why = f"仅用品质和品类 · 模型估计增收 {budget:,} 币"
+        if precision and not budget:
+            drop = precision.get("before", 0) - precision.get("after", 0)
+            hint = "暂不建议付费"
+            if drop > 0:
+                why = f"估值误差降 {drop:,} · 未测出增收"
+            elif not precision.get("sameGrade"):
+                why = "未测出稳定的额外竞拍收益"
+        if precision and precision.get("sameGrade"):
+            hint = "品质已推得 " + precision["sameGrade"]
+        if not price or price % 100:
+            missing.append(str(j + 1) + " 价格")
+            price = None
+        picks.append(
+            dict(
+                slot=j + 1,
+                name=txt(k),
+                fee=price,
+                budget=None if why == SPARSE_QUOTE else budget,
+                gain=budget - price if price and why != SPARSE_QUOTE else None,
+                why=why,
+                precision=precision,
+                priceLabel=hint,
+                batchCaps=caps,
+            )
+        )
+    info["cards"] = picks
+    picks = [c for c in picks if not c.get("dominated")]
+    if any(c.get("why") == SPARSE_QUOTE for c in picks):
+        info.update(partial=True, refining=True, readOnly=True)
+        return out("read", "正在补算线索价值", "可行样本不足，暂不判断是否购买", **info)
+    if missing:
+        clear = [c for c in picks if c["gain"] is not None]
+        best = max(clear, key=lambda c: c["gain"], default=None)
+        note = "待核对第 " + "、".join(missing)
+        if len(missing) == 1 and missing[0].endswith("价格"):
+            card = picks[int(missing[0][0]) - 1]
+            note = "第 " + str(card["slot"]) + " 张价格待核对 · " + card["priceLabel"]
+        msg = (
+            "已读卡中第 " + str(best["slot"]) + " 张有余量"
+            if best and best["gain"] > 0
+            else "已读卡暂不跟价"
+        )
+        if not clear:
+            msg = "核对卡名与价格"
+        info["partial"] = True
+        return out("read", msg, note, **info)
+    best = max(picks, key=lambda x: x["gain"])
+    if best["gain"] <= 0:
+        explain = next((c for c in picks if c["name"] == "全箱最高品质" and post.get("tail")), best)
+        why = (
+            explain["why"]
+            + " · 第 "
+            + str(explain["slot"])
+            + " 张"
+            + explain["priceLabel"]
+            + "，现价 "
+            + coins(explain["fee"])
+        )
+        return out("pass", "跳过本轮" if phase == "buy" else "不跟线索价", why, **info)
+    if phase == "lot":
+        info["lotOffer"] = best["fee"]
+        info["lotLimit"] = best["budget"]
+        reason = "按钮 " + coins(best["fee"]) + " · 上限 " + coins(best["budget"]) + " · 领拍勿加"
+    else:
+        reason = best["name"] + " · 价格 " + coins(best["fee"]) + "。"
+    return out(
+        "go",
+        ("选第 " if phase == "buy" else "竞拍第 ") + str(best["slot"]) + " 张",
+        reason,
+        slot=best["slot"],
+        **info,
+    )
+
+
+def information_hint(rows, price, facts, closed, received):
+    """Rank equal-price private offers by coverage, without estimating profit."""
+    from game_rules import CARDS, GRADES, reveal_fields
+
+    if (len(rows) != 3 or len({k for k, _, _ in rows}) != 3
+            or any(k not in CARDS or fee != price or given for k, fee, given in rows)):
+        return {}
+
+    def rank(k):
+        if k in facts or (k in received and CARDS[k]["f"] != 2):
+            return 0, "已有这条线索"
+        for i, grade in enumerate(GRADES):
+            count, total, mean = 8202+i, 8301+i, 8500+i
+            shape, area = 3001+i, 8101+i
+            if k not in (count, total, mean, shape, area):
+                continue
+            if (facts.get(count) == 0 or facts.get(total) == 0 or facts.get(mean) == 0
+                    or GRADES.index(facts.get(8001, "Z")) < i):
+                return 0, "已排除该品质"
+            if grade in closed and k in (count, shape, area):
+                return 0, "该品质轮廓已读全"
+            if k in (count, total, mean):
+                known = {count, total, mean}.intersection(facts)
+                if grade in closed:
+                    known.add(count)
+                if len(known) >= 2:
+                    return 0, "已有件数或价格可推算"
+                if k == count and mean in known:
+                    return 100, "件数配合已有均价可算小计"
+                if k == mean and count in known:
+                    return 100, "均价配合已知件数可算小计"
+                if total in known:
+                    return 10, "该品质小计已知"
+                if k == total:
+                    return 55+10*i, "直接查明该品质总价"
+            return 30+10*i, "补充该品质的分布"
+        if k == 8002:
+            return 110, "结合占格约束整箱货值"
+        if k in (1001, 1002, 8201):
+            return 85, "缩小整箱可能的摆法范围"
+        if k in (8401, 8402):
+            return 78, "直接查明单件价值"
+        if 8306 <= k <= 8311:
+            return 70, "直接查明品类总价"
+        if 8509 <= k <= 8514 and (8306,8311,8307,8308,8309,8310)[k-8509] in facts:
+            return 10, "该品类小计已知"
+        if CARDS[k]["f"] == 2:
+            fields = reveal_fields(k)
+            return (k % 100) * (len(fields)+1)*2, "随机抽取，可能重复"
+        if CARDS[k]["f"] in (14, 16):
+            return 60+5*len(reveal_fields(k)), "定位高品质或高价藏品"
+        return 40, "补充未知信息"
+
+    picks, scores = [], []
+    for j, (k, fee, _) in enumerate(rows, 1):
+        score, why = rank(k)
+        scores.append(score)
+        picks.append(dict(slot=j, name=txt(k), fee=fee, priceLabel="收益未定",
+                          gain=None, budget=None, why=why))
+    best = picks[scores.index(max(scores))]
+    if not max(scores):
+        return dict(cards=picks, title="建议跳过本轮", reason="三张卡均无新增信息")
+    return dict(cards=picks, slot=best["slot"], title=f"选卡参考 · 第 {best['slot']} 张",
+                reason=best["name"]+" · "+best["why"]+" · 收益未定")
+
+
+class MenuAdvice:
+    """Use current economic evidence. Never lock a slot or count repeated frames."""
+    def __init__(self):
+        self.key=None
+        self.start=None
+
+    def apply(self, view, evidence, now):
+        cards=[c for c in view.get("cards") or () if not c.get("dominated")]
+        if any(c.get("priceLabel") == "样本不足" for c in cards):
+            for field in ("slot","lotOffer","lotLimit"):
+                view.pop(field,None)
+            view.update(mode="read",partial=True,refining=True,readOnly=True,
+                        title="正在补算线索价值",reason="样本不足，暂不判断是否购买")
+            return view
+        if not cards or view.get("partial") or any(c.get("gain") is None for c in cards):
+            return view
+        key=(view["phase"],view.get("round"),tuple(c["name"] for c in cards))
+        if key!=self.key:
+            self.key,self.start=key,now
+            self.tick=None
+        seconds=view.get("menuSeconds")
+        # When the clock is hidden label the elapsed-time fallback as a
+        # current choice. Never pretend a deadline was read from pixels.
+        if seconds is not None:
+            self.tick=(seconds,now)
+        if self.tick:
+            last,at=self.tick
+            # Missing OCR cannot move a late decision back to early.
+            # A confirmed auction extension can. Never invent a clock value.
+            final=last>0 and (last<=4 or (seconds is None and now-at>=last-4))
+        else:
+            final=view.get("menuElapsed",now-self.start)>=15
+        from refine import estimate_deltas
+        for c in cards:
+            caps=c.get("batchCaps",[])
+            n=len(caps)
+            c["samples"]=n
+            if n:
+                mu,se=estimate_deltas(caps)
+                c["budget"]=max(0,round(mu))
+                c["gain"]=c["budget"]-c["fee"]
+                c["priceLabel"]=f"估值 {c['budget']:,}"
+                c["meanDelta"]=round(mu)
+                if se is not None:
+                    c["standardError"]=round(se)
+                    blocks=(c.get("precision") or {}).get("blockMeans",[])
+                    if not blocks and n>=8:
+                        blocks=[estimate_deltas(part)[0] for part in (caps[:n//2],caps[n//2:])]
+                    spread=max(blocks)-min(blocks) if blocks else 0
+                    radius=max(2*se,spread)
+                    c["estimateRange"]=[max(0,round(mu-radius)),max(0,round(mu+radius))]
+                    c["valueStable"]=bool(n>=16 and blocks and radius<=max(500,.15*c["budget"]))
+                    c["blockGap"]=round(spread)
+        best=max(cards,key=lambda c:c["gain"])
+        enough=all(c["samples"]>=3 for c in cards)
+        certain=enough and best["estimateRange"][0]>best["fee"]
+        passed=enough and all(c["estimateRange"][1]<=c["fee"] for c in cards)
+        close=sorted(c["slot"] for c in cards if enough and c["gain"]>0
+                     and c["estimateRange"][1]-c["fee"]>=best["estimateRange"][0]-best["fee"]
+                     and c["estimateRange"][0]>c["fee"])
+        tied=certain and len(close)>1
+        view["clueConsensus"]=dict(n=best["samples"],late=final,clear=(certain and not tied) or passed,
+                                   close=close if tied else [],
+                                   fallback=seconds is None)
+        for field in ("slot","lotOffer","lotLimit"):
+            view.pop(field,None)
+        if seconds==0 or (seconds is None and self.tick and self.tick[0]==0):
+            view.update(mode="read",title="等待切换",reason="倒计时结束，暂不操作")
+        elif (view["phase"]=="lot" and enough and not certain and not passed
+              and any(c["estimateRange"][0]<=c["fee"]<c["estimateRange"][1] for c in cards)):
+            # Report the current preference and its signed net, even as the
+            # estimate crosses zero. Avoid turning noise into an imperative.
+            view.update(mode="read",title="收益未定",lotUncertain=True,
+                        reason=f"第 {best['slot']} 张暂估净增 {best['gain']:+,} 币",
+                        tentativeSlot=best["slot"],tentativeNet=best["gain"])
+        elif tied and not final:
+            names="、".join(map(str,close))
+            view.update(mode="read",title=f"第 {names} 张收益接近",
+                        reason=f"均值得买 · 第 {best['slot']} 张暂估净增 {best['gain']:,} 币")
+        elif (certain or final) and best["gain"]>0:
+            slot=best["slot"]
+            lot=view["phase"]=="lot"
+            note=" · 收益接近" if tied else " · 误差较大" if not certain else ""
+            view.update(mode="go",slot=slot,title=("竞拍" if lot else "选")+f"第 {slot} 张",
+                        reason=f"预计净增 {best['gain']:,} 币"+note)
+            if lot:
+                view.update(lotOffer=best["fee"],lotLimit=best["budget"])
+        elif passed or final:
+            view.update(mode="pass",title="跳过本轮" if view["phase"]=="buy" else "不跟线索价",
+                        reason="当前估值未覆盖成本" if passed else "按当前期望收益判断 · 仍有不确定性")
+        else:
+            view.update(mode="read",title="暂观望" if enough else "正在复核线索",
+                        reason=f"第 {best['slot']} 张 · 暂估净增 {best['gain']:+,} 币")
+        return view

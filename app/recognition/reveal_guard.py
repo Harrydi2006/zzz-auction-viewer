@@ -1,0 +1,71 @@
+"""Attribute extra grades to their reveal. A colour vote alone is not a clue."""
+from recognition.state import Observations
+from recognition.evidence import mask,stamp,bounds
+from game_rules import CARDS,GRADES,reveal_fields
+
+def shows_grade(key,grade):
+    if key not in CARDS:return False
+    row=CARDS[key];family=row['f']
+    if family==3:return row['args'][1]==GRADES.index(grade)+1
+    return "q" in reveal_fields(key)
+
+class RevealGuard:
+    def __init__(self):
+        self.from_start=False
+        self.window=None;self.started=0.;self.ready=False;self.portraits=0
+        self.supported={};self.pending=Observations();self.disputed=set()
+
+    def entering(self,phase,r,portrait_ok,now):
+        # Only the new skill transition is affected. Never delay a final bid.
+        if self.window!=(phase,r):
+            self.window=(phase,r);self.started=now;self.ready=False;self.portraits=0;self.pending=Observations()
+        if phase!='buy' or r not in (2,3) or self.ready:return False
+        # The old portrait sometimes stays visible for one capture before
+        # the next skill overlay starts.
+        self.portraits=self.portraits+1 if portrait_ok else 0
+        if self.portraits>=2 or now-self.started>=1.8:
+            self.ready=True
+            return False
+        return True
+
+    def filter(self,marks,known,source,now,audit):
+        kept=[];blocked=[]
+        self.pending.observe((stamp(t) for t in marks if t.get("q") in ("S","Z")),self.window,now)
+        self.disputed=set()
+        for t in marks:
+            grade=t.get('q')
+            if grade not in ('S','Z'):
+                kept.append(t);continue
+            foot=mask(t)
+            code=(grade,foot)
+            # Match by physical coverage, so a verified dashed clue can later
+            # be expanded without authorizing a different rare elsewhere.
+            backed=any(g==grade and m&foot==m for g,m in self.supported)
+            glyph=bool(t.get('c') and bounds(grade,t['c'],t.get('w'),t.get('h')))
+            signal=shows_grade(source,grade)
+            previous=next((p for p in known if p.get('q')==grade and mask(p)&foot),None)
+            if previous and (backed or previous.get('c')):
+                kept.append(t);continue
+            # The previous round may have ended before the viewer attached.
+            # In that case allow consistent unknown-origin colours, but do
+            # not let them override a later stable full grade reveal.
+            if not signal and not glyph and self.from_start:
+                blocked.append(t);continue
+            k=stamp(t)
+            # A mid-game attachment has no receipt. Require stronger support
+            # over a time span and discount contradictory colours.
+            first=next(tick for tick,row in self.pending.frames if k in row)
+            competing=(p for p in self.pending.counts if p[:2]==k[:2] and p[4]!=grade)
+            if not (signal or glyph) and (self.pending.probability(k,competing)<.998 or now-first<.45):
+                blocked.append(t);continue
+            if signal or glyph:
+                self.supported[code]=source if signal else 'category'
+            kept.append(t)
+        for t in known:
+            g=t.get('q')
+            if g not in ('S','Z') or t.get('c'):continue
+            if not any(q==g and m&mask(t)==m for q,m in self.supported):
+                self.disputed.add((g,mask(t)))
+        if blocked:audit['unverified_rare']=blocked
+        return kept
+

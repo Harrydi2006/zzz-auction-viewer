@@ -1,0 +1,315 @@
+"""Desktop session boundaries, layout and stale-view checks. Independent of Win32."""
+import json,time,threading
+import numpy as np
+from journal import Journal
+
+def belongs(title,cls,exe):
+    # Ignore similarly named browser pages, launchers, overlays and recorders.
+    if cls!='UnityWndClass':return False
+    name=''.join(title.lower().split())
+    allowed=('绝区零','絕區零','zenlesszonezero','ゼンレスゾーンゼロ','젠레스존제로')
+    if name not in allowed:return False
+    return exe is None or exe.lower() in ('zenlesszonezero.exe','zenlesszonezerogame.exe','juequling.exe','绝区零.exe')
+
+def still_in_view(front,target,overlay,reviewing,minimized,was_visible,last_press,now):
+    if minimized:return False
+    if reviewing or front in (target,overlay):return True
+    # Windows can briefly report no foreground during a mouse activation.
+    # Never extend visibility over an actual switch to another application.
+    return bool(not front and was_visible and last_press is not None and 0<=now-last_press<.4)
+
+def position(client,work,expanded=False):
+    """Use a free margin, otherwise centre the header above the item grid."""
+    l,t,r,b=client;wl,wt,wr,wb=work
+    w=r-l;h=b-t
+    # Coordinates and dimensions are physical pixels, including per-monitor scaling.
+    scale=max(.88,min(1.85,h/1070,(wr-wl-16)/632))
+    W=round(632*scale);H=round((304 if expanded else 132)*scale)
+    gap=max(5,round(scale*7))
+    choices=[(r+gap,b-H),(l-W-gap,b-H),(l,b+gap),(l,t-H-gap)]
+    margin=next(((x,y) for x,y in choices if x>=wl and y>=wt and x+W<=wr and y+H<=wb),None)
+    if margin:
+        x,y=margin
+    else:
+        # Normalised 852x480 canvas. Portrait ends at x=99, board starts
+        # at y=105. Reserve the right column for cards and bid controls.
+        scale=max(.50,min(scale,w*386/852/632,h*92/480/132))
+        W=round(632*scale);H=round((304 if expanded else 132)*scale)
+        x=l+round(w*298/852-W/2)
+        y=t+max(3,round(h*100/480-132*scale)//2)
+    return max(wl,min(x,wr-W)),max(wt,min(y,wb-H)),W,H,scale
+
+def capture_region(frame,client):
+    """Full-frame for borderless captures. Never silently crop a DPI-scaled corner."""
+    fw,fh=frame
+    x,y,w,h=client
+    if min(fw,fh,w,h)<300:raise ValueError('窗口尺寸过小')
+    if abs(w/h-16/9)>.085:raise ValueError('请将游戏设为 16∶9')
+    # Some systems deliver the client alone. A uniform scale mismatch must
+    # use the whole surface, even when the reported logical client is smaller.
+    if (fw,fh)==(w,h) or (x==y==0 and abs(fw*h-fh*w)<=2*(w+h)):
+        return 0,0,fw,fh
+    # Only permit ordinary title-bar and thin border offsets. A mismatched
+    # capture at a resize boundary must never become actionable.
+    dx,dy=fw-x-w,fh-y-h
+    if not (0<=x<=64 and 0<=y<=180 and -2<=dx<=64 and -2<=dy<=64):
+        raise ValueError('画面与窗口尺寸不符，正在重新对齐')
+    return x,y,min(w,fw-x),min(h,fh-y)
+
+def guards(image):
+    return tuple(image[y:b,x:r].copy()for x,y,r,b in ((666,74,744,91),(689,12,752,32),(286,437,355,463),(401,441,466,461),(464,15,521,37),
+        (320,14,385,40),(640,173,700,196),(640,269,700,292),(640,365,700,388),
+        (742,139,805,197),(742,235,805,293),(742,331,805,389),(412,19,436,39),(686,121,758,138)))
+def reading(data,title,reason,*,limits=False):
+    """Retain independent evidence while withdrawing every executable action."""
+    fields=("match","round","phase","hero","receipts","facts","entryFee","venue","journal",
+            "catalogueSupport","previewValue","uiBoard","identified","gridNote","gridRetained")
+    keep={k:data[k] for k in fields if k in data}
+    if data.get("refining") and data.get("readOnly"):
+        keep["refining"]=True
+    if not limits and data.get("q") and data.get("phase") in ("buy","lot","bid","pub"):
+        keep["previewValue"]=dict(label="上次读数",values=list(data["q"]))
+    if limits:
+        for k in ("hist","q","closed","spent","packing","identified","rare"):
+            if k in data:keep[k]=data[k]
+        keep["cards"]=[dict(c,fee=None,gain=None) for c in data.get("cards",[])]
+        keep["lotWatch"]=True
+    return dict(keep,mode="read",title=title,reason=reason,readOnly=True)
+
+def price_retry(data, view):
+    # Only retry an invalidated live price. Retain all stale-view guards.
+    return bool(data.get("phase") == "bid" and data.get("cap") and
+                data.get("currentPrice") and view.get("cap") and not view.get("currentPrice"))
+
+
+def guard_view(data,original,latest,age):
+    if age>1.8:
+        return reading(data,"正在更新估值","暂不出价，已确认线索仍保留")
+    if not original or not latest:return data
+    def changed(j):
+        delta=np.abs(original[j].astype('int16')-latest[j])
+        return np.count_nonzero(delta.max(2)>65)>=5
+    if data.get('currentPrice') and (age>.55 or (len(latest)>13 and len(original)>13 and changed(13))):
+        return {k:v for k,v in data.items() if k not in ('currentPrice','currentCover','rivalJump')}
+    if len(latest)>12 and (data.get('slot') or data.get('lotPriority')
+                           or (data.get('rush') or {}).get('take')):
+        from recognition.countdown import zero_digit
+        if zero_digit(latest[12].max(2)):
+            return reading(data,'倒计时结束','等待加时或切换')
+    if data.get('rush') and data['rush'].get('take') and (age>.6 or any(changed(j) for j in (0,1,2,3,4))):
+        return status('重新核对抢拍','阶段或费用变化，暂不抢拍')
+    if (data.get('cards') or data.get('quickQuote')) and data.get('phase') in ('buy','lot'):
+        if age>.65 or any(changed(j) for j in (0,4,5)):
+            return reading(data,'核对当前阶段','轮次或投入待确认，暂不操作')
+        for j in (9,10,11):
+            def received(image):
+                b,g,r=np.moveaxis(image[j].astype('int16'),2,0)
+                return np.count_nonzero((g>r+40)&(g>92)&(g>b+26))>330
+            if received(original)!=received(latest):
+                return reading(data,'核对已选线索','选择状态已变化，暂停购买')
+        if any(changed(j) for j in (6,7,8)):
+            if data.get('quickQuote') and data['phase']=='lot':return data
+            if data['phase']=='lot':
+                return reading(data,'线索竞拍上限','领先时勿切换，被超过后可重选',limits=True)
+            return reading(data,'核对线索价格','价格变化，暂不购买')
+    return data
+
+def status(title,reason=''):
+    return dict(mode='wait',title=title,reason=reason)
+
+class Rounds:
+    def __init__(self,reader,folder=None,*,defer=False):
+        self.defer=defer
+        self.reader=reader;self.log=Journal(folder);self.active=False
+        self.detected=None;self.candidate=None;self.last_seen=0;self.last_done=None;self.match=0
+        self.lock=threading.RLock();self.zero=False;self.after=False
+    def close(self,reason):
+        with self.lock:
+            if self.active:
+                if self.defer:self.log.defer_finish(reason)
+                else:self.log.finish(reason)
+                self.active=False
+            self.reader.reset();self.zero=False;self.last_done=None;self.candidate=None;self.after=False
+    def feed(self,im,role='auto',reach='auto'):
+        now=time.monotonic()
+        if self.defer and not self.active and self.log.pending:
+            self.log.collect()
+            if self.last_done and self.log.last_stock:
+                stock=self.log.last_stock
+                label=f"{stock['known']}/{len(stock['items'])} 件 · {stock['reason']}"
+                self.last_done=dict(self.last_done,stockSummary=label,reason=self.last_done['reason']+' · '+label)
+        phase=self.reader.stage(im);self.detected=phase
+        if self.active and now-self.last_seen>60:self.close('idle')
+        if not self.active:
+            # Never create a journal for the launcher, loading screens or the lobby.
+            if phase not in ('buy','pub','lot','bid') or (phase=='bid' and self.after and now-self.last_seen<8):
+                self.candidate=None
+                if self.last_done and now-self.last_seen<8:return self.last_done
+                return status('等待下一局' if self.after else '已连接游戏','选购或终拍出现后自动识别场次')
+            if self.candidate!=phase:
+                self.candidate=phase
+                return status('发现拍卖界面','正在核对场次')
+            self.reader.reset()
+            # Start the journal even if we joined after selection. Reader.room
+            # still requires the room-specific private price or final bid step.
+            self.reader.started=True
+            self.active=True;self.after=False;self.match+=1;self.zero=False
+            self.log.begin(self.reader)
+            if self.defer and phase == "buy" and getattr(self.reader,"stream",None):
+                self.log.prepare_opening(self.reader)
+        if phase!='idle':self.last_seen=now
+        self.reader.options(role,reach)
+        self.reader.user_zero=self.zero and not self.reader.paid_seen
+        try:
+            x=self.reader.read(im)
+        except Exception as exc:
+            self.reader.lastkey=None
+            x=dict(status('正在重新读取','识别异常，已撤回旧建议。'),error=type(exc).__name__)
+        if self.reader.paid_seen:self.zero=False
+        x['ms']=round(1000*(time.monotonic()-now))
+        if x['mode']=='done':
+            receipt=x.get('receipt')
+            x['title']='本局结束 · 等待下一局'
+            label=receipt or x.get('valueOnly')
+            if label:
+                x['reason']='货值 '+format(label['value'],',')+(' 币 · 三项已核实' if receipt else ' 币 · 盈亏未核实')
+                if label.get('costSource')=='animation':
+                    x['reason']=f"货值 {label['value']:,} · 获拍者花费推算 {label['cost']:,}"
+                elif label.get('reason')=='below_bid':
+                    x['reason']=f"货值 {label['value']:,} · 花费低于终拍价，已剔除"
+            elif x.get('settlementEnded'):x['reason']='结算未读稳 · 不用于校准'
+            else:x['reason']='新一局自动接续'
+        with self.lock:
+            self.log.frame(self.reader,x,im,phase)
+            if x['mode']=='done':
+                finished=phase=='settle' or bool(x.get('settlementEnded'))
+                self.close('settle' if finished else 'round_reset')
+                stock=getattr(self.log,'last_stock',None)
+                if stock:
+                    x['stockSummary']=str(stock['known'])+'/'+str(len(stock['items']))+' 件 · '+stock['reason']
+                    x['reason']+=' · '+x['stockSummary']
+                self.after=finished
+                self.last_seen=now
+                self.last_done=x
+            x.update(seq=self.log.seq,journal=self.log.status(),match=self.match)
+        return x
+    def ack(self,x,action,ms,skips=0,cue=None):
+        with self.lock:
+            if self.active and x.get('match')==self.match and x.get('seq'):
+                age=round(1000*(time.monotonic()-self.log.tick))
+                self.log.ui(json.dumps([[x['seq'],action,age,ms,1,skips]]))
+                if cue:self.log.write('cue',seq=x['seq'],kind=cue)
+
+
+def upgrade_ready(root,version,active):
+    """Accept only an installed sibling version. Never interrupt an active round."""
+    import re
+    if active:return False
+    try:
+        new=(root/'native'/'current.txt').read_text(encoding='ascii').strip()
+        return bool(re.fullmatch(r'v[0-9]{1,5}',new) and new!=version and
+                    (root/new/'app'/'desktop.py').is_file())
+    except (OSError,UnicodeError):return False
+
+
+class CaptureSession:
+    """GUI-owned connection. Each attempt has its own frame buffer and lifetime."""
+    def __init__(self, factory):
+        self.factory=factory
+        self.event=threading.Event()
+        self.current=None
+        self.starting=None
+        self.jobs=[]
+        self.error=None
+
+    @property
+    def ctrl(self):
+        return self.current and self.current.ctrl
+
+    @property
+    def packet(self):
+        stream=self.current
+        return stream.packet if stream else None
+
+    @property
+    def geometry(self):
+        stream=self.current
+        return stream.geometry if stream else None
+
+    def stop(self):
+        if self.starting:
+            self.starting[1].set()
+            self.starting=None
+        if self.current:
+            self.current=None
+            self._release.set()
+        self.error=None
+
+    def poll(self, hwnd, now):
+        self.jobs=[t for t in self.jobs if t.is_alive()]
+        if self.starting:
+            stream,release,ready,at=self.starting
+            if ready.is_set():
+                self.starting=None
+                if stream.ctrl:
+                    self.current=stream
+                    self._release=release
+                    self.error=None
+                    return True
+                self.error='未能读取窗口，自动重试中'
+            elif now-at>=6:
+                self.stop()
+                self.error='窗口连接超时，正在重连'
+            else:
+                return None
+            return False
+        if self.current:
+            self.error=self.current.error
+            return None
+        # Bound even permanently stuck driver calls. Retired attempts
+        # cannot publish a packet or overwrite a newer session's state.
+        if len(self.jobs)>=2:
+            self.error='等待系统释放画面连接'
+            return None
+        stream=self.factory()
+        stream.event=self.event
+        release=threading.Event()
+        ready=threading.Event()
+        self.starting=stream,release,ready,now
+        def run():
+            try:
+                stream.attach(hwnd)
+            except Exception:
+                stream.stop()
+                ready.set()
+                return
+            ready.set()
+            release.wait()
+            stream.stop()
+        thread=threading.Thread(target=run,daemon=True,name='window-connect')
+        self.jobs.append(thread)
+        thread.start()
+        return None
+
+class ReaderCommands:
+    """Only the analyzer applies menu actions, before processing the next packet."""
+    def __init__(self):
+        from queue import SimpleQueue
+        self.queue=SimpleQueue()
+
+    def send(self, match, action, value=None):
+        self.queue.put((match,action,value))
+
+    def apply(self, rounds):
+        from queue import Empty
+        while True:
+            try:
+                match,action,value=self.queue.get_nowait()
+            except Empty:
+                return
+            if not rounds.active or match!=rounds.match:
+                continue
+            if action=='zero' and not rounds.reader.paid_seen:
+                rounds.zero=not rounds.zero
+            elif action=='opponent':
+                rounds.reader.remielle=value

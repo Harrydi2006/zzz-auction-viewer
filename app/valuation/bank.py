@@ -1,0 +1,464 @@
+"""Catalogue draws, constraints and joint likelihoods. No bidding policy."""
+
+from collections import OrderedDict
+from threading import Lock
+
+import numpy as np
+from valuation.venue import venue_data
+from game_rules import PUBLIC, NEWCOMER_RULES, WEALTHY, CARDS, CATS, GRADES, ITEMS
+from valuation.spatial import Layouts
+from .constraints import Plan
+from grid_geometry import free_mask, FULL
+from .posterior import apply_scan_evidence, clean_tail, gap_estimate, order_weight, quantiles
+
+
+def matches_top_cell(bank, at, cell, category):
+    """A point may be anywhere inside the highest-priced rectangle, including ties."""
+    row, col = np.nonzero((bank.v == bank.v.max(axis=1, keepdims=True))
+                          & (bank.c == CATS.index(category) + 1) & (bank.v > 0))
+    start = at[row, col].astype(int)
+    wh = np.array([item[2:4] for item in ITEMS])[bank.ids[row, col]]
+    dx = cell % 12 - start % 12
+    dy = cell // 12 - start // 12
+    hit = (start >= 0) & (dx >= 0) & (dy >= 0) & (dx < wh[:, 0]) & (dy < wh[:, 1])
+    return np.bincount(row[hit], minlength=len(at)) > 0
+
+
+class ProposalCache:
+    """One live match, shared by its reader and background worker only."""
+
+    def __init__(self, limit=24 * 1024 * 1024):
+        self.limit = limit
+        self.entries = OrderedDict()
+        self.lock = Lock()
+        self.used = self.hits = 0
+
+    def sample(self, layout, tiles, closed, facts, n, proposal, seed):
+        # These facts affect Plan.condition and the final likelihood only.
+        # Keep every other fact (including future, unknown types) in the key.
+        constraints = tuple(sorted((k, v) for k, v in facts.items()
+                                   if not (8306 <= k <= 8311 or 8509 <= k <= 8514
+                                           or k in (8106, 8401))))
+        geometry = tuple(tuple(sorted(t.items())) for t in tiles)
+        # Two size means can change the grade proposal in the presence of
+        # a category. Conversely the sparse six-cell proposal is only for
+        # its standalone case. Reuse geometry only within the same route.
+        solo_six = 8519 in facts and not facts.keys() - {8001, 8519}
+        plan = Plan(facts)
+        key = (layout, geometry, closed, constraints, proposal["confirmed"], n, seed,
+               solo_six, plan.crossed, proposal.get("quality",False), proposal.get("physical",False), bool(tiles or facts))
+        with self.lock:
+            saved = self.entries.get(key)
+            if saved is not None:
+                self.entries.move_to_end(key)
+                self.hits += 1
+        if saved is None:
+            arrays = layout.sample(tiles, closed, facts, n=n, proposal=proposal, seed=seed)
+            size = sum(a.nbytes for a in arrays)
+            if size <= self.limit:
+                saved = size, proposal.copy(), tuple(a.copy() for a in arrays)
+                with self.lock:
+                    if key not in self.entries:
+                        while self.used + size > self.limit or len(self.entries) >= 12:
+                            self.used -= self.entries.popitem(last=False)[1][0]
+                        self.entries[key] = saved
+                        self.used += size
+            return arrays
+        _, metadata, arrays = saved
+        proposal.update(metadata)
+        # Conditioning mutates weights. Callers may also modify ids or positions.
+        return tuple(a.copy() for a in arrays)
+
+
+class Bank:
+    def __init__(self, ids=None, *, room=PUBLIC.name):
+        self.room = room
+        if ids is None:
+            profiles, freq, occupancy, population, ids = venue_data(room)
+            self.layout = Layouts(ITEMS, profiles=profiles, freq=freq, occupancy=occupancy)
+            self.layout.full_counts = room != PUBLIC.name
+            self.layout.wide = room == WEALTHY.name
+            self.set_proxies()
+            if ids is None:
+                # The aggregate sample is not a list of reconstructed items.
+                self.proxies = {}
+                self.total = population
+                return
+        self.ids = ids
+        rows = ITEMS + [["C", CATS[0], 0, 0, 0]]
+        self.q = np.array([GRADES.index(c[0]) + 1 if c[-1] else 0 for c in rows])[ids]
+        self.c = np.array([CATS.index(c[1]) + 1 if c[-1] else 0 for c in rows])[ids]
+        self.a = np.array([c[2] * c[3] for c in rows])[ids]
+        self.v = np.array([c[4] for c in rows])[ids]
+        from .kernels import summarize
+        summary = summarize(self.q, self.a, self.v)
+        if summary is not None:
+            self.total, self.area = summary[:2]
+            self.qa, self.n = summary[2:7], summary[7:]
+        else:
+            self.total = self.v.sum(1)
+            self.area = self.a.sum(1)
+            self.qa = np.stack([(self.a * (self.q == j)).sum(1) for j in range(1, 6)])
+            self.n = np.stack([(self.q == j).sum(1) for j in range(1, 6)])
+        self.facts = {}
+        self.proxies = {}
+        self.selections = {}
+
+    def set_proxies(self, prior=None):
+        # A clue shows silhouettes, never the hidden price. Build proxies from
+        # the prior catalogue frequencies, separately for coloured and plain outlines.
+        self.shape_value = {}
+        for grade in (None, *GRADES):
+            by_shape = {}
+            for idx, (g, cat, wd, ht, price) in enumerate(ITEMS):
+                if grade and g != grade:
+                    continue
+                mass, cost = by_shape.get((wd, ht), (0.0, 0.0))
+                freq = self.layout.freq[idx] if prior is None else prior[idx]
+                by_shape[wd, ht] = mass + freq, cost + freq * price
+            self.shape_value[grade] = np.array(
+                [
+                    round(by_shape[wd, ht][1] / by_shape[wd, ht][0]) if not grade or g == grade else 0
+                    for g, cat, wd, ht, price in ITEMS
+                ]
+                + [0]
+            )
+
+    def selected(self, f):
+        # One shared, reproducible uniform draw among tied items in each box.
+        # Related cards must describe the same draw for a paired comparison.
+        if f not in self.selections:
+            by = {14: self.q, 15: self.a, 16: self.v}[f]
+            mask = (by == by.max(1)[:, None]) & (self.v > 0)
+            n = mask.sum(1)
+            draw = np.random.default_rng(38100 + f).random(len(n)) * n
+            j = (mask.cumsum(1) > draw[:, None]).argmax(1)
+            i = np.arange(len(n))
+            idx = self.ids[i, j]
+            shape = np.array([row[2] * 10 + row[3] for row in ITEMS] + [0])[idx]
+            self.selections[f] = dict(
+                grade=self.q[i, j],
+                price=self.v[i, j],
+                category=self.c[i, j],
+                area=self.a[i, j],
+                shape=shape,
+                item=idx,
+            )
+        return self.selections[f]
+
+    def signal(self, k):
+        if k in self.facts:
+            return self.facts[k]
+        t = CARDS[k]
+        f = t["f"]
+        op, a, b = (t["args"] + [0, 0])[:3]
+        if f == 8:
+            if a in (6, 7):
+                x = self.selected(14 if a == 6 else 15)["area" if op == 3 else "price"]
+                self.facts[k] = x
+                return x
+            sel = {1: self.v > 0, 2: self.q == b, 3: self.c == b, 5: self.a == b}[a]
+            v = (self.v * sel).sum(1)
+            z = sel.sum(1)
+            x = {
+                1: z,
+                2: v,
+                3: (self.a * sel).sum(1),
+                5: v / np.maximum(z, 1),
+                6: self.q.max(1),
+                7: self.total / self.area,
+            }[op]
+        elif f == 1:
+            x = self.n.T @ np.array([1, 2, 20, 500, 2000]) if op == 2 else self.area
+        elif f == 3:
+            x = self.qa[a - 1]
+        elif f == 7:
+            x = (self.a * (self.c == a)).sum(1)  # Area is one of several inputs in category_features.
+        elif f in [14, 15, 16]:
+            obj = self.selected(f)
+            g, c, s = obj["grade"], obj["category"], obj["shape"]
+            x = {
+                1: s,
+                2: g,
+                3: g * 100 + s,
+                4: obj["item"],
+                5: c,
+                6: s * 10 + c,
+                7: g * 1000 + s * 10 + c,
+                8: g * 10 + c,
+            }[op]
+        else:
+            idx = np.arange(len(self.total))
+            rng = np.random.default_rng(k)
+            valid = (self.v > 0).sum(1)
+            j = (rng.random((len(idx), max(1, a))) * valid[:, None]).astype(int)
+            x = {
+                1: self.a,
+                2: self.q,
+                4: self.v,
+                5: self.c,
+                6: self.a * 10 + self.c,
+                3: self.q * 20 + self.a,
+                7: self.q * 200 + self.a * 10 + self.c,
+                8: self.q * 10 + self.c,
+            }.get(op, self.q)[idx[:, None], j].sum(1)
+        self.facts[k] = x
+        return x
+
+    def category_features(self, p, cat):
+        """Only the silhouettes, prior grade reveals and category are observable.
+        Hidden grade and price never enter the feature for an unresolved cell."""
+        bank = p["source"]
+        closed = p["closed"]
+        idx, j = np.where(bank.c == cat)
+        grade = np.zeros(len(idx), int)
+        for g in closed:
+            n = GRADES.index(g) + 1
+            grade[bank.q[idx, j] == n] = n
+        if "at" in p and p.get("known_grades"):
+            pos = p["at"][idx, j]
+            for start, code in p["known_grades"].items():
+                grade[pos == start] = code
+        shapes = np.array([w * 10 + h for g, c, w, h, price in ITEMS] + [0])[bank.ids[idx, j]]
+        table = np.zeros((6, 100))
+        freq = np.zeros_like(table)
+        for n, (g, c, w, h, price) in enumerate(ITEMS):
+            if c != CATS[cat - 1]:
+                continue
+            for code in [GRADES.index(g) + 1] if g in closed else [0, GRADES.index(g) + 1]:
+                table[code, w * 10 + h] += self.layout.freq[n] * price
+                freq[code, w * 10 + h] += self.layout.freq[n]
+        means = table / np.maximum(1.0e-8, freq)
+        approx = means[grade, shapes]
+
+        def aggregate(x):
+            return np.bincount(idx, weights=x, minlength=len(p["w"]))
+
+        known = grade != 0
+        base = np.zeros(len(idx))
+        for n, g in enumerate(GRADES, 1):
+            mask = grade == n
+            base[mask] = self.shape_value[g][bank.ids[idx[mask], j[mask]]]
+        # Correct the estimate of known objects, and value newly disclosed
+        # shapes using only the still-possible grades for those cells.
+        return (
+            aggregate(approx - base),
+            aggregate(approx * ~known),
+            aggregate(approx),
+            aggregate(np.ones_like(idx)),
+            aggregate(~known),
+        )
+
+    def estimate(self, tiles, facts, closed="", weights=None, *, samples=224, confirmed=None, seed=259831, quality=False):
+        # Low-level conditioning for a catalogue batch. Application and
+        # research callers use Evidence.estimate, including reliability,
+        # room calibration and any information visible at this point.
+        if weights is None and hasattr(self, "layout"):
+            # Without any assessment of a reported closed grade, the raw
+            # scanner can still diagnose a missing rectangle. Evidence always
+            # supplies an explicit assessment, even on an open partial board.
+            physical = confirmed is not None or not closed
+            proposal = {"confirmed": bool(confirmed), "quality": quality, "physical": physical}
+            cache = getattr(self, "proposal_cache", None)
+            joint = None
+            if self.room == WEALTHY.name and not closed and len(facts) == 6 and getattr(self.layout, "category_known", ()):
+                from .joint_search import propose
+                joint = propose(self.layout, tiles, Plan(facts), seed, samples)
+            if joint is not None:
+                ids, weight, at = joint
+            elif cache is None:
+                ids, weight, at = self.layout.sample(tiles, closed, facts, n=samples, proposal=proposal, seed=seed)
+            else:
+                ids, weight, at = cache.sample(self.layout, tiles, closed, facts, samples, proposal, seed)
+            plan=Plan(facts)
+            if proposal.get("neutral"):
+                from .neutral import price_budget
+                ids,weight,at=price_budget((ids,weight,at),plan,samples,seed)
+            bank = Bank(ids,room=self.room)
+            regions = {t["q"] for t in tiles if t.get("region")}
+            tail = 0 if regions else clean_tail(tiles, closed)
+            if not proposal.get("ordered") and tail and 8001 not in facts and 8201 not in facts:
+                unseen = bank.n.sum(0) - len(tiles)
+                # Do not discount S/Z if a positive S/Z clue already requires them.
+                if unseen.min() == 0:
+                    for k in np.unique(unseen):
+                        if k:
+                            weight[unseen == k] *= order_weight(len(tiles), int(k))
+            if 8002 in facts:
+                from .cell_price import amounts
+                table,_=amounts(tiles,facts,closed)
+                weight *= np.isin(bank.area,list(table))
+                if not weight.any():return None
+            if joint is not None:
+                conditioned, method = bank, "joint-catalogue"
+            else:
+                conditioned,method=plan.condition(bank,self.layout,at,tiles,weight,seed,prepaid=proposal.get("prepaid"),pilot=proposal.get("pilot"))
+            for tile in tiles:
+                if "topCell" in tile:
+                    weight *= matches_top_cell(conditioned, at, tile["topCell"], tile["c"])
+            if getattr(self.layout, "complete_categories", None):
+                from .disclosure import enforce
+                enforce(self.layout, conditioned, tiles, weight)
+            if not weight.any():return None
+            if plan.prices:
+                # Preserve whole 12-draw layout blocks, including the two
+                # packing strata, when removing impossible proposals.
+                keep=(weight.reshape(-1,12)>0).any(1)
+                if not keep.all():
+                    if "split" in proposal:
+                        proposal["split"]=int(keep[:proposal["split"]].sum())
+                    if "cover" in proposal:
+                        split,trust=proposal["cover"]
+                        proposal["cover"]=int(keep[:split//12].sum())*12,trust
+                    ix=keep.repeat(12)
+                    conditioned=Bank(conditioned.ids[ix],room=self.room)
+                    weight,at=weight[ix],at[ix]
+            if (self.room == NEWCOMER_RULES.name and closed == "CB" and proposal.get("ordered")
+                    and not any("topCell" in t or ("itemId" in t and ITEMS[t["itemId"]][0] == "A")
+                                for t in tiles)
+                    and 8001 in facts and (plan.category or any(8202 <= k <= 8206 for k in facts))
+                    and all(k == 8001 or k in plan.category or 8202 <= k <= 8206 for k in facts)):
+                from .premium import draw
+                ids, weight = draw(conditioned.ids, weight, plan, seed)
+                conditioned = Bank(ids, room=self.room)
+            post=conditioned.evaluate(tiles,plan,weight)
+            if post:plan.describe(post,method)
+            if post and "gradeGuide" in proposal:
+                post["gradeGuide"]=proposal["gradeGuide"]
+            if post and "sizeGuide" in proposal:
+                post["sizeGuide"]=proposal["sizeGuide"]
+            if post:
+                post.update(
+                    closed=closed,
+                    at=at,
+                    tail=tail,
+                    regions=regions,
+                    visible_positions=[
+                        t["x"] + 12 * t["y"] for t in tiles if t.get("w") and not t.get("region")
+                    ],
+                )
+                post["known_categories"] = [t["x"] + 12*t["y"] for t in tiles
+                    if t.get("c") and t.get("w") and not t.get("region")]
+                post["known_items"] = [t["x"] + 12*t["y"] for t in tiles if "itemId" in t]
+                post["known_grades"] = {
+                    t["x"] + 12 * t["y"]: GRADES.index(t["q"]) + 1
+                    for t in tiles
+                    if t.get("q") and t.get("w") and not t.get("region")
+                }
+                post["room"]=self.room
+                post["ordered"]=bool(proposal.get("ordered"))
+                if post["ordered"]:
+                    # The shortest sampled path can still include a suffix,
+                    # a visible marker or a missed shorter decomposition.
+                    # Report only a proved bound for actual interior holes.
+                    from .order import lower_bound
+                    post["minGapItems"]=lower_bound(tiles,closed,facts) or 0
+                    post["orderedWeight"]=1.0
+                    mask=FULL^free_mask(tiles)
+                    inner=mask.bit_length()-mask.bit_count()
+                    if closed=="CBA" and inner:
+                        post["scanGap"]=dict(inner=inner,tail=120-mask.bit_length(),forced=inner,
+                            mix=1.,guided=True,innerCovered=1.)
+                        post["scanHits"]=np.ones(len(post["w"]),bool)
+                elif closed == "CBA" and not regions:
+                    apply_scan_evidence(post, tiles, proposal.get("cover"))
+                for tile in tiles:
+                    if "itemId" not in tile:
+                        continue
+                    active = post["w"] > 0
+                    hit = (at == tile["x"] + 12 * tile["y"]) & (post["source"].ids == tile["itemId"])
+                    if not hit[active].any(1).all():
+                        raise ValueError("锁定藏品与小计冲突")
+                if "split" in proposal:
+                    # Two hypotheses for the same observations. A guided
+                    # draw always satisfies the A-area clue, so raw sample
+                    # counts would overwhelm the ordinary alternative.
+                    split = proposal["split"] * 12
+                    w = post["w"]
+                    strict = w[split:].sum()
+                    loose = w[:split].sum()
+                    if strict > 0 and loose > 0:
+                        w[split:] *= 0.8 / strict
+                        w[:split] *= 0.2 / loose
+                        w /= w.sum()
+                        post["q"] = quantiles(post["v"], w, (0.1, 0.25, 0.5, 0.9))
+                        post["ess"] = round(1 / float(w @ w))
+                    post["orderedWeight"] = round(float(w[split:].sum()), 3)
+                # Twelve price draws share each layout. Count effective layouts separately.
+                mass = post["w"].reshape(-1, 12).sum(1)
+                post["layouts"] = int(round(1 / np.dot(mass, mass)))
+                if (self.room==WEALTHY.name and not facts and closed in ("","C","CB","CBA")
+                    and all(t.get("q") and t["q"] in closed and t.get("w") and not t.get("c")
+                            and "itemId" not in t and not t.get("region") for t in tiles)):
+                    from .wide import calibrate
+                    calibrate(post,tiles,closed)
+                if closed == "CB":
+                    post["packing"] = gap_estimate(tiles, post, facts)
+            if post and hasattr(self, "item_log_ratio"):
+                from valuation.posterior import reweight
+
+                reweight(self, post)
+                if closed == "CB":
+                    post["packing"] = gap_estimate(tiles, post, facts)
+            return post
+        return self.evaluate(tiles, Plan(facts), weights)
+
+    def evaluate(self,tiles,plan,weights=None):
+        facts=plan.facts
+        valid = np.ones(len(self.total), bool)
+        w = np.ones(len(valid)) if weights is None else weights.copy()
+        floor = 0
+        counts = np.zeros(5, int)
+        areas = counts.copy()
+        known = 0
+        for t in tiles:
+            choices = [
+                x[-1]
+                for x in ITEMS
+                if (not t.get("q") or x[0] == t["q"])
+                and (not t.get("c") or x[1] == t["c"])
+                and (not t.get("w") or (x[2], x[3]) == (t["w"], t["h"]))
+            ]
+            if "itemId" in t:
+                choices = [ITEMS[t["itemId"]][-1]]
+            if not choices:
+                continue
+            floor += min(choices)
+            area = t.get("w", 1) * t.get("h", 1)
+            known += area
+            if t.get("q"):
+                index = GRADES.index(t["q"])
+                counts[index] += 1
+                areas[index] += area
+        valid &= (
+            (self.n >= counts[:, None]).all(0) & (self.qa >= areas[:, None]).all(0) & (self.area >= known)
+        )
+        v = self.total.copy()
+        # Final verification is the same for all proposals, including a
+        # fixed externally supplied bank. No synthetic price substitutions.
+        w *= plan.likelihood(self,final=True)
+        floor=max([floor]+[facts[k] for k in (8401,8402) if k in facts])
+        valid &= v >= floor
+        w *= valid
+        if w.sum() <= 0:
+            return None
+        w /= w.sum()
+        ix = v.argsort()
+        cdf = w[ix].cumsum()
+        quant = [int(v[ix[np.searchsorted(cdf, q)]]) for q in (0.1, 0.25, 0.5, 0.9)]
+        result = dict(
+            q=quant,
+            floor=int(floor),
+            ess=int(round(1 / np.sum(w * w))),
+            v=v,
+            w=w,
+            known=len(tiles),
+            source=self,
+            closed="",
+            seen=set(facts),
+        )
+        if weights is None and hasattr(self, "item_log_ratio"):
+            from valuation.posterior import reweight
+
+            reweight(self, result)
+        return result
