@@ -55,7 +55,7 @@ def display_fields(x):
         out.pop("partial",None)
         if not x.get('partial') and x.get('mode')=='pass':
             out["lotSkip"]=True
-        if not x.get("lotPending") and not x.get("slot") and not x.get('lotPriority'):
+        if not x.get("partialPrices") and not x.get("lotPending") and not x.get("slot") and not x.get('lotPriority'):
             out.update(mode="read",title="三张均不跟" if out.get('lotSkip') else "核对线索报价",
                        reason="达到上限" if out.get('lotSkip') else "核对新价，暂不换卡")
         if out.get("slot"):
@@ -430,13 +430,13 @@ class HUD(Paint):
             for i,value in enumerate(x['quickQuote']['caps']):
                 center=59+i*99
                 self.txt(center,52,str(i+1)+' 号参考',12,ASH,'bold',91,'c')
-                self.txt(center,76,cash(value) if value is not None else "同价件少",19,WHITE,'bold',92,'c')
+                self.txt(center,76,cash(value) if value is not None else ("待核" if i in x["quickQuote"].get("sparse",()) else "同价件少"),19,WHITE,'bold',92,'c')
             self.txt(17,108,reason if '暂' in reason else title+' · 复核中',13,YELLOW,'bold',310)
             return
-        if x.get('limitPanel'):
+        if x.get('limitPanel') or x.get('partialPrices'):
             for i,c in enumerate(cards[:3]):
                 left=14+i*99
-                focus=c.get('slot') in (x.get('slot'),x.get('lotPending'),x.get('lotPriority'))
+                focus=c.get('slot') in (x.get('slot'),x.get('lotPending'),x.get('lotPriority'),None if x.get('lotPending') else x.get('partialSlot'))
                 tone=YELLOW if focus else WHITE
                 self.txt(left+45,51,str(i+1)+(' 号暂估' if c.get('valueStable') is False else ' 号上限'),12,tone,'bold',90,'c')
                 value=c.get('budget')
@@ -444,6 +444,8 @@ class HUD(Paint):
                 self.txt(left+45,72,label,19,tone,'bold',91,'c')
             if x.get("lotPending"):
                 reason=f"第 {x['lotPending']} 张竞价中 · 勿切换"
+            elif x.get("partialPrices"):
+                reason=title
             elif x.get("lotUncertain"):
                 reason=f"收益未定 · 第 {x['tentativeSlot']} 张暂估 {x['tentativeNet']:+,}"
             elif selected:
@@ -457,6 +459,8 @@ class HUD(Paint):
             else:
                 reason='核对新价 · 暂不换卡'
             note='按上限减当前报价排序' if not x.get('lotPending') else '等待结果，勿重复出价'
+            if x.get('partialPrices') and not x.get('lotPending'):
+                note=x.get('reason','')
             if x.get('lotUncertain') and not x.get('lotPending'):
                 note='报价仍在估值误差范围内 · 已领拍勿加'
             if x.get('lotQuote'):
@@ -1009,7 +1013,9 @@ def secondary(x):
     if x.get('gridNote'):sub+=' · 标记待核'
     if phase=='pub' and fact and fact.get('source')=='buy' and fact.get('round')==x.get('round'):
         sub='已购 · '+fact['label']+' '+fact['value']
-    if x.get('partial') and x.get('cards'):
+    if x.get('partialPrices'):
+        sub=x.get('reason','')
+    elif x.get('partial') and x.get('cards'):
         sub='  '.join(str(c['slot'])+'号 '+cash(c['fee']) for c in x['cards'])
     if not sub and x.get('cards') and all(c.get('gain') is not None for c in x['cards']):
         c=max(x['cards'],key=lambda c:c['gain'])

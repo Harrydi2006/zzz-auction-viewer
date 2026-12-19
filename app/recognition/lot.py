@@ -112,10 +112,14 @@ class Lot:
         passing = view.get("mode")=="pass"
         for k in ("slot", "lotOffer", "lotLimit"):
             view.pop(k, None)
+        if view.get("partialPrices") and not slot:
+            view.update(mode="read", lotWatch=True, reason="仅比较已报价卡 · 已领拍勿换卡")
+            return view
         view.update(
             mode="read", lotWatch=True, title="核对线索报价", reason="等候三张价格读全"
         )
         if slot:
+            view.pop("partialSlot", None)
             view.update(
                 lotPending=slot, title=f"第 {slot} 张 · 竞价中", reason="等待确认，勿重复出价或切换"
             )

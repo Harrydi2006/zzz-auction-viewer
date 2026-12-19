@@ -674,6 +674,11 @@ class Stream:
         )
 
     def poll(self, reader, evidence, post):
+        if post and post.get("solver") == "integer-groups":
+            # Deterministic witnesses cannot contribute independent sampling batches.
+            if self.request is not None:
+                self.invalidate()
+            return
         if not supported(post) or post.get("cellPrice") or not self.safe(reader):
             return
         menu = reader.refiner.menu if reader.phase in ("buy", "lot") else None
@@ -697,6 +702,11 @@ class Stream:
                                     and time.monotonic() >= self.control.cool_until))
         self.bounds = getattr(getattr(reader, "price_axis", None), "bounds", None)
         key = (self.match, reader.venue, evidence.key)
+        # A pending menu first pass may still be running at the bid transition.
+        integer_bid = (menu == "first" and self.bidding and reader.venue == WEALTHY.name
+                       and len(getattr(evidence, "facts", ())) >= 8)
+        if integer_bid:
+            key += ("integer-bid",)
         # A refinement changing only the algorithm used for a complete
         # category is not a new observation. Keep both existing pools.
         if sig and sig[2] and self.request and self.request[0]==key:
@@ -707,6 +717,7 @@ class Stream:
         if self.request is None or self.request[:3] != (key, sig, menu):
             bank = copy(reader.bank)
             bank.stream_signature = sig
+            bank.integer_bid = integer_bid
             bank.__dict__.pop("proposal_cache", None)
             bank.__dict__.pop("_prices", None)
             carry = None
@@ -1030,11 +1041,17 @@ class Stream:
                     if (
                         menu
                         and len(quotes) >= 3
-                        and all(sum(k in b for b in quotes) >= 3 for k in menu[1])
+                        and any(sum(k in b for b in quotes) >= 3 for k in menu[1])
                     ):
                         from refine import purchase_snapshot, priority_card
 
                         box.update(purchase_snapshot({}, menu, quotes))
+                        # Only publish cards with their own three batches.
+                        # Missing siblings must not force a synchronous solve.
+                        prices = box["_purchase"][1]
+                        for card in menu[1]:
+                            if card in prices and len(prices[card][3]) < 3:
+                                del prices[card]
                         fees = self.fees
                         if fees and menu == fees[0]:
                             priority = priority_card(menu, box["_purchase"][1], fees[1])

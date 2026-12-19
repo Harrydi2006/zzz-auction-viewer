@@ -260,17 +260,30 @@ class Bank:
             physical = confirmed is not None or not closed
             proposal = {"confirmed": bool(confirmed), "quality": quality, "physical": physical}
             cache = getattr(self, "proposal_cache", None)
+            plan = Plan(facts)
             joint = None
+            method = "joint-catalogue"
             if self.room == WEALTHY.name and not closed and len(facts) == 6 and getattr(self.layout, "category_known", ()):
                 from .joint_search import propose
-                joint = propose(self.layout, tiles, Plan(facts), seed, samples)
+                joint = propose(self.layout, tiles, plan, seed, samples)
+            if (not closed and len(facts)>=8 and self.room==WEALTHY.name
+                    and getattr(self,"integer_bid",False) and not quality):
+                from .integer_groups import proposal as integer_proposal
+                joint=integer_proposal(self.layout,tiles,plan)
+                method="integer-groups"
+            # Keep the specialized disclosed-category solve when available.
+            # Other mixed observations use the shared numeric constraints.
+            if (joint is None and self.room == WEALTHY.name and not closed
+                    and len(facts) >= 2 and plan.scopes and not quality):
+                from .group_search import propose as group_proposal
+                joint = group_proposal(self.layout, tiles, plan, seed, samples)
+                method = "joint-groups"
             if joint is not None:
                 ids, weight, at = joint
             elif cache is None:
                 ids, weight, at = self.layout.sample(tiles, closed, facts, n=samples, proposal=proposal, seed=seed)
             else:
                 ids, weight, at = cache.sample(self.layout, tiles, closed, facts, samples, proposal, seed)
-            plan=Plan(facts)
             if proposal.get("neutral"):
                 from .neutral import price_budget
                 ids,weight,at=price_budget((ids,weight,at),plan,samples,seed)
@@ -290,7 +303,7 @@ class Bank:
                 weight *= np.isin(bank.area,list(table))
                 if not weight.any():return None
             if joint is not None:
-                conditioned, method = bank, "joint-catalogue"
+                conditioned = bank
             else:
                 conditioned,method=plan.condition(bank,self.layout,at,tiles,weight,seed,prepaid=proposal.get("prepaid"),pilot=proposal.get("pilot"))
             for tile in tiles:

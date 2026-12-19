@@ -52,6 +52,8 @@ def choose(bank, post, phase, r, rows, reach, spent, context=None):
             continue
         if k in prices:
             budget, why, precision, caps = prices[k]
+        elif prices:
+            budget, why, precision, caps = 0, SPARSE_QUOTE, None, []
         else:
             budget, why = quote(bank, k, post, r, reach, spent)
             precision = post.get("_precision", {}).get(k)
@@ -104,8 +106,7 @@ def choose(bank, post, phase, r, rows, reach, spent, context=None):
     info["cards"] = picks
     picks = [c for c in picks if not c.get("dominated")]
     if any(c.get("why") == SPARSE_QUOTE for c in picks):
-        info.update(partial=True, refining=True, readOnly=True)
-        return out("read", "正在补算线索价值", "可行样本不足，暂不判断是否购买", **info)
+        return partial_prices(out("read", "", "", **info))
     if missing:
         clear = [c for c in picks if c["gain"] is not None]
         best = max(clear, key=lambda c: c["gain"], default=None)
@@ -216,6 +217,26 @@ def information_hint(rows, price, facts, closed, received):
                 reason=best["name"]+" · "+best["why"]+" · 收益未定")
 
 
+def partial_prices(view):
+    """Quote supported slots independently, never imply a full-menu winner."""
+    cards = [c for c in view["cards"] if not c.get("dominated")]
+    clear = [c for c in cards if c.get("gain") is not None]
+    best = max(clear, key=lambda c: c["gain"], default=None)
+    for field in ("slot","lotOffer","lotLimit","partialSlot"):
+        view.pop(field,None)
+    view.update(mode="read",partial=True,refining=True,readOnly=True,
+                partialPrices=True,title="正在补算线索价值",reason="样本不足 · 暂无可用报价")
+    if view.get("menuSeconds")==0:
+        view.update(title="等待切换",reason="倒计时结束，暂不操作")
+    elif best:
+        title = f"已报价 {len(clear)}/{len(cards)} · 暂无余量"
+        if best["gain"] > 0:
+            view["partialSlot"]=best["slot"]
+            title=f"已报价中第 {best['slot']} 张暂优"
+        view.update(title=title,reason="其余待核 · 仅比较已报价卡")
+    return view
+
+
 class MenuAdvice:
     """Use current economic evidence. Never lock a slot or count repeated frames."""
     def __init__(self):
@@ -225,11 +246,7 @@ class MenuAdvice:
     def apply(self, view, evidence, now):
         cards=[c for c in view.get("cards") or () if not c.get("dominated")]
         if any(c.get("priceLabel") == "样本不足" for c in cards):
-            for field in ("slot","lotOffer","lotLimit"):
-                view.pop(field,None)
-            view.update(mode="read",partial=True,refining=True,readOnly=True,
-                        title="正在补算线索价值",reason="样本不足，暂不判断是否购买")
-            return view
+            return partial_prices(view)
         if not cards or view.get("partial") or any(c.get("gain") is None for c in cards):
             return view
         key=(view["phase"],view.get("round"),tuple(c["name"] for c in cards))

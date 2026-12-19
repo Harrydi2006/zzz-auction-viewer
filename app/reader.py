@@ -577,6 +577,10 @@ class Reader:
         self.audit['confirmed_bid_overlay']=True
     # The deterministic first pass only depends on the immutable input.
     # A background recovery still gets polled on every frame.
+    if self.phase in ("buy","lot") and self.p and self.p.get("solver")=="integer-groups":
+        # A bid witness gives no item probabilities for a newly opened menu.
+        self.p=self.box=None
+        self.refiner.reset()
     if self.key!=key:
         self.board_request=None
         self.failed_evidence=None;self.support.cancel()
@@ -1458,6 +1462,8 @@ class Reader:
         quick=self.refiner.preview(self.key,active)
         if quick and not any(given for _,_,given in rows):
             label='初算' if not quick['batches'] else str(quick['batches'])+' 批'
+            quick=dict(quick, sparse=[i for i,(k,_,_) in enumerate(rows)
+                       if k in active[1] and quick['caps'][active[1].index(k)] is None])
             if len(active[1]) != len(rows):
                 caps=dict(zip(active[1],quick['caps']))
                 quick=dict(quick,caps=[caps.get(k) for k,_,_ in rows])

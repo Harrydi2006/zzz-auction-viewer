@@ -174,3 +174,5 @@ runtime/
 !/docs/images/settings.png
 !/app/recognition/history_panel.py
 !/test_history_panel.py
+!/app/valuation/group_search.py
+!/app/valuation/integer_groups.py

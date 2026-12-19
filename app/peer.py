@@ -109,6 +109,7 @@ def describe(job):
         ]
     return dict(
         room=b.room,
+        integerBid=bool(menu == "first" and getattr(b,"integer_bid",False)),
         streamSignature=getattr(b, "stream_signature", None),
         evidence=[ev.closed, ev.tiles, ev.facts, ev.bias, ev.confirmed, ev.reveal],
         scene=getattr(ev, "scene", ""),
@@ -145,6 +146,7 @@ def restore(data, generation):
     if room not in VENUES:
         raise ValueError("unknown venue")
     b = Bank(room=room)
+    b.integer_bid = data.get("integerBid") is True and data.get("menu") == "first"
     b.stream_signature = freeze(data.get("streamSignature"))
     if data.get("boxLaw") is not None:
         law=data["boxLaw"]

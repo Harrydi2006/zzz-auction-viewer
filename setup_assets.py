@@ -154,8 +154,8 @@ def select():
     except ValueError:
         pass
     for name in (
-        "AuctionViewer-v132-Resources-PRIVATE.zip",
-        "AuctionViewer-v132-Windows-PRIVATE.zip",
+        "AuctionViewer-v135-Resources-PRIVATE.zip",
+        "AuctionViewer-v135-Windows-PRIVATE.zip",
         "auction-catalog.json",
         "zzz-auction-main.zip",
     ):

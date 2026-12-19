@@ -128,7 +128,7 @@ def priority_card(menu, aggregate, fees):
         return None
     stats=[]
     for k,fee in zip(menu[1],fees):
-        if not fee:return None
+        if not fee or k not in aggregate:return None
         values=aggregate[k][3]
         if len(values)<3:return None
         mean,se=estimate_deltas(values)
@@ -376,9 +376,9 @@ class Refinement:
                         if ticket is not self.stamp or time.monotonic() - start >= deadline:
                             return
                         cap, why = quote(bank, k, candidate, rnd, reach, spent)
-                        if why == SPARSE_QUOTE:
-                            return
-                        caps.append(cap)
+                        caps.append(None if why == SPARSE_QUOTE else cap)
+                    if not any(v is not None for v in caps):
+                        return
                     if ticket is self.stamp:
                         self.priced = (ticket, original, dict(candidate.get("_quotes", {})),
                                        dict(candidate.get("_precision", {})))
@@ -438,7 +438,7 @@ class Refinement:
                         result = quote(bank, k, deep, rnd, reach, spent)
                         if menu:
                             batch[k] = (*result, deep.get("_precision", {}).get(k))
-                    if menu and any(v[1] == SPARSE_QUOTE for v in batch.values()):
+                    if menu and all(v[1] == SPARSE_QUOTE for v in batch.values()):
                         continue
                     elapsed = time.monotonic() - start
                     if elapsed > deadline or ticket is not self.stamp:
@@ -467,7 +467,7 @@ class Refinement:
                     if not menu:
                         return
                     if menu:
-                        caps = [snapshot["_purchase"][1][k][0] for k in offered]
+                        caps = [snapshot["_purchase"][1].get(k,(None,))[0] for k in offered]
                         self.quick = ticket, dict(caps=caps, batches=len(batches),
                             ms=snapshot["refined"]["ms"])
             except Cancelled:
