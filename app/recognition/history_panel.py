@@ -1,0 +1,171 @@
+"""Read already acquired clues. The panel obscures both the grid and live bid."""
+from collections import Counter
+import re
+import cv2 as cv
+import numpy as np
+from game_rules import CARDS, CATS, ITEMS
+from .legacy import match, norm
+from .clue_amount import value
+
+SOURCES = {"公共线索": "pub", "竞拍线索": "lot", "个人线索": "buy"}
+PRICES = {item[-1] for item in ITEMS}
+
+
+def mode(im):
+    """Check fixed game chrome before OCR. Never interpret the adjacent table tab."""
+    # Coordinates on the same 852 x 480 client as the rest of the HUD.
+    close = im[17:39:2, 772:803:2]
+    if (close[:, :, 2] > 130).mean() < .45 or (close[:, :, 1] < 65).mean() < .65:
+        return None
+    for name, left in (("record", 457), ("table", 577)):
+        tab = im[19:39:2, left:left+86:2]
+        if ((tab[:, :, 1] > 155) & (tab[:, :, 0] < 80) & (tab[:, :, 2] > 95)).mean() > .50:
+            return name
+    return None
+
+
+def bands(im):
+    """Follow scrolled text, including two-line answers. Exclude cut rows."""
+    ink = im[72:441, 495:799].max(axis=2)
+    rows = (ink > 155).sum(axis=1) >= 3
+    result = []
+    start = None
+    for y, bit in enumerate([*rows, False], 72):
+        if bit and start is None:
+            start = y
+        if not bit and start is not None:
+            if start > 73 and y < 441 and 7 <= y-start <= 16:
+                result.append((start+y-1)//2)
+            start = None
+    return result
+
+
+def identify(text):
+    # Use the label, never a number from the next row or a card for sale.
+    s = norm(text)
+    if "?" in s:
+        return None
+    k = match(s)
+    if not k:
+        return None
+    if CARDS[k]["f"] != 8:
+        return k, None
+    amount = value(text, k)
+    if amount is None or (k in (8401, 8402) and amount not in PRICES):
+        return None
+    return k, amount
+
+
+def parse(whole, detail):
+    if whole[1] < .79 or detail[1] < .79:
+        return None
+    line = re.sub(r"\s", "", whole[0])
+    if line.startswith("已揭示"):
+        # This row is a hero disclosure, not a purchase or random draw.
+        name = next((c for c in CATS if line.startswith("已揭示"+c+"品类")), None)
+        if name and "全部藏品" in line and "品质" in line and "全部藏品" in detail[0]:
+            return ("skill", name, None)
+        return None
+    source = SOURCES.get(line[:4])
+    if not source:
+        return None
+    body = line[4:].lstrip(":：")
+    a, b = identify(body), identify(detail[0])
+    if a is None or a != b:
+        return None
+    return (source, *a)
+
+
+def scan(im, read):
+    lines = bands(im)
+    if not lines:
+        return []
+    boxes = [(x, y-10, right, y+10) for y in lines
+             for x, right in ((491,805), (555,803))]
+    words = read(im, boxes)
+    result = []
+    for i, y in enumerate(lines):
+        full, body = words[i*2:i*2+2]
+        if i+1 < len(lines) and lines[i+1]-y < 23:
+            # Wrapped answers have no second source label. Re-read the
+            # continuation without removing the prefix column.
+            cy = lines[i+1]
+            tail, alt = read(im, [(491, cy-10, 805, cy+10), (493, cy-9, 801, cy+9)])
+            if min(tail[1], alt[1]) < .78 or "线索" in tail[0]:
+                continue
+            full = full[0]+tail[0], full[1]
+            body = body[0]+alt[0], body[1]
+        entry = parse(full, body)
+        if entry:
+            result.append(entry)
+    return result
+
+
+class History:
+    """Separate per-round receipts from a list with no reliable round numbers."""
+    def __init__(self):
+        self.previous = set()
+        self.confirmed = set()
+        self.skills = set()
+        self.open = False
+        self.sample = None
+        self.recognized = None
+
+    def read(self, im, read):
+        # Freeze the comparison image, never chase small per-frame changes.
+        # Only reuse a complete, already confirmed page. An unresolved row
+        # must remain eligible for OCR on later frames.
+        region = im[72:441, 490:805]
+        if self.sample is not None:
+            diff = cv.absdiff(region, self.sample)
+            if diff.mean() < 2 and np.count_nonzero(diff > 38) < 6:
+                return self.recognized
+        rows = scan(im, read)
+        if rows and set(rows) == self.previous and len(rows) == len(bands(im)):
+            self.sample = region.copy()
+            self.recognized = rows
+        else:
+            self.sample = self.recognized = None
+        return rows
+
+    def close(self):
+        if self.open:
+            self.sample = self.recognized = None
+            self.previous.clear()
+            self.open = False
+
+    def observe(self, reader, entries):
+        # Two crops per line, then agreement in two consecutive frames.
+        # Never invent a round, opponent, item, fee, or award from list order.
+        counts = Counter(k for src, k, amount in set(entries) if amount is not None)
+        current = {x for x in entries if x[2] is None or counts[x[1]] == 1}
+        stable = current & self.previous
+        self.previous = current
+        self.open = True
+        audit = dict(rows=len(entries), stable=len(stable), recovered=[], conflicts=[])
+        for src, k, amount in sorted(stable):
+            if src == "skill":
+                if reader.hero == 5:
+                    self.skills.add(k)
+                continue
+            if amount is not None:
+                if k in reader.facts and reader.facts[k] != amount:
+                    audit["conflicts"].append(k)
+                    continue
+                old = [slot for slot in reader.book.entries if slot[0] == src and slot[2] == k]
+                if k not in reader.facts:
+                    if not reader.accept_amount(k, amount):
+                        continue
+                    reader.facts[k] = amount
+                    reader.received[k] = old[0][:2] if len(old)==1 else ("history", None)
+                    audit["recovered"].append(k)
+                if len(old)==1:
+                    reader.book.confirm(old[0][:2], k, amount)
+            self.confirmed.add((src,k,amount))
+        reader.audit['historyPanel'] = audit
+        return audit
+
+    def labels(self, book, name, format_value):
+        acquired = {(p, k) for p, _, k in book.entries}
+        return ["记录 · "+name(k)+(" "+format_value(k,v) if v is not None else "")
+                for p,k,v in sorted(self.confirmed) if (p,k) not in acquired]

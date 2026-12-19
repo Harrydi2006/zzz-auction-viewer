@@ -28,7 +28,7 @@ from extract import RC,tag,ref
 from recognition.livebid import STEPBOX, FEE, current_price
 from collections import Counter
 from receipts import Receipts,LABEL,CategoryVotes
-from recognition import screen, cards
+from recognition import screen, cards, history_panel
 from recognition.lot import Lot
 from recognition.numbers import money, number, reference
 from decision.final import ceiling, break_even
@@ -114,6 +114,7 @@ class Reader:
     self.final_evidence=None;self.final_observations={}
     self.cover_cache=None
     self.feedback=Feedback()
+    self.history=history_panel.History()
 
     self.failed_evidence=None;self.key=None;self.last_ref=None;self.ref=None;self.current=[];self.issue=None
     self.bias=(0,0.);self.room_values=();self.opponents=None
@@ -195,9 +196,10 @@ class Reader:
     self.n=self.n+1 if key==self.lastkey else 1;self.lastkey=key
     return self.n>=2
  def stage(self,im):
-    if LOCAL:
-        return screen.ocr_stage(im,self.engine)
-    return screen.stage(im,self.m,self.receipt_titles)
+    phase=screen.ocr_stage(im,self.engine) if LOCAL else screen.stage(im,self.m,self.receipt_titles)
+    if phase!='settle' and self.started and self.room and history_panel.mode(im):
+        return 'history'
+    return phase
 
  def ocr(self,im,boxes):
     start=perf_counter()
@@ -675,10 +677,14 @@ class Reader:
             and not self.audit.get('skill_transition') and not self.p.get('cellPrice')):
             self.continuation_scope=(self.venue,self.hero,self.lastRound,key)
     return info
- def record(self,key,v,source=None):
+ @staticmethod
+ def accept_amount(key,v):
     if v is None or not key or CARDS[key]['f']!=8:return
     if key>=8500 and v and v<300:return
     if key==8002 and not (min(p/(w*h) for _,_,w,h,p in ITEMS)<=v<=max(p/(w*h) for _,_,w,h,p in ITEMS)):return
+    return True
+ def record(self,key,v,source=None):
+    if not self.accept_amount(key,v):return
     source=source or (self.phase,self.audit.get('round',self.lastRound))
     token=(*source,key)
     prev,n=self.pending.get(token,(None,0))
@@ -764,6 +770,9 @@ class Reader:
     self.timing=[0.,0.]
     begin=perf_counter()
     raw=self._read(im)
+    if self.phase=='history' and raw.get('mode')=='read':
+        # The drawer covers the wallet, right edge and bidding controls.
+        return raw
     # A partially faded banner can still classify as a menu. Only show
     # the current box, never revive an old action or read a new card here.
     if (self.phase in ('buy','pub','lot') and raw.get('mode')=='wait'
@@ -807,13 +816,13 @@ class Reader:
         missing='/'.join(self.audit['incomplete_grades'])
         note=(missing+' 未读全' if missing else '局部分格待核' if self.audit.get('seam_gaps') else '局部颜色待核')+' · 沿用已确认 '+known
         view.update(gridNote=note,subsetNote=note)
-    if self.room and self.book.entries and self.phase in LABEL.keys()|{'bid'}:
+    if self.room and (self.book.entries or self.history.confirmed) and self.phase in LABEL.keys()|{'bid'}:
         reveal=view.get('reveal')
         if reveal and self.phase in LABEL:
             entry=self.book.entries.get((self.phase,self.audit.get('round',self.lastRound),reveal['id']))
             if entry is not None and view.get('q'):
                 entry['count']=max(entry.get('count',0),len(reveal['items']))
-        view['receipts']=self.book.labels(txt,fact_value)
+        view['receipts']=self.book.labels(txt,fact_value)+self.history.labels(self.book,txt,fact_value)
         if (self.received.get(8001) or ('',))[0]=='derived':
             view['receipts'].append('由最高品质线索推得上限  '+self.facts[8001]+' 级')
     if self.room and self.lastRound in (1,2,3):view['continuation']=self.transitions
@@ -1181,6 +1190,35 @@ class Reader:
     if v is not None:label+=' '+fact_value(k,v)
     return out('read',label,self.issue or '正在核对格盘和估值',**info)
 
+ def history_view(self,im):
+    self.lastkey=None
+    self.final_snapshot=self.final_grid=self.bid_proof=None
+    self.grid_sample=None
+    self.board_state.pulse.ref=None
+    if self.collection.conflict or not self.room or not self.started or not self.lastRound:
+        return out('read','已有线索','等待本局场次确认')
+    if history_panel.mode(im)!='record':
+        self.history.close()
+        return out('read','已有线索','切到「记录」可复核已获线索')
+    entries=self.history.read(im,self.ocr)
+    status=self.history.observe(self,entries)
+    if status['recovered']:
+        self.p=self.box=self.pub=self.view=None
+        self.rush_key=self.board_request=self.failed_evidence=None
+        self.support.cancel()
+        self.refiner.reset()
+        if self.stream:self.stream.invalidate()
+    self.disclosures.listed.update(self.history.skills)
+    labels=self.book.labels(txt,fact_value)+self.history.labels(self.book,txt,fact_value)
+    if status['conflicts']:
+        message='线索记录与已知数值冲突，保留原值'
+    elif status['recovered']:
+        message='补读 '+ '、'.join(txt(k)+' '+fact_value(k,self.facts[k]) for k in status['recovered'])
+    else:
+        message=f"本页核实 {status['stable']} 条 · 收起后复核格盘"
+    return out('read','已有线索',message,receipts=labels,gridRetained=True,
+        facts=[txt(k)+' '+fact_value(k,v) for k,v in self.facts.items()])
+
  def _read(self,im):
     self.grid_input=None
     self.audit={};self.issue=None
@@ -1193,6 +1231,9 @@ class Reader:
     self.phase=phase
     if phase in ('lot','bid','settle') and getattr(self.stream,'boost',None) is not None:
         self.stream.boost.value=0
+    if phase=='history':
+        return self.history_view(im)
+    self.history.close()
     if phase=='settle' and self.started:
         if not self.endVotes:
             self.endStart=time.monotonic();self.last_verified=None;self.animated=False
@@ -1299,8 +1340,18 @@ class Reader:
                 if not self.issue:
                     self.lastkey=None
                     return out('read','复核已获线索',txt(self.clue)+' · 已按当前格盘复算',**info)
+        # The grid remains observable while a missing card is retried.
+        # Never carry over a buy/bid action or treat a blank card as a receipt.
+        if (self.room and self.lastRound==r and not self.clue
+            and self.confirm(('grid-only',phase,r))):
+            self.audit['grid_only']=True
+            self.prepare(im,r)
+            if not self.issue:
+                info=self.update(im)
+                if not self.issue:
+                    return out('read','复核格盘','线索卡未读清 · 已按格盘复算',**dict(info,round=r))
         self.book.observe(phase,r,[])
-        self.lastkey=None;return wait('正在等候线索卡片')
+        return wait('正在等候线索卡片')
     offers,bought,title=menu.offers,menu.bought,menu.title
     if phase=='buy' and re.search('已购[12]',bought[0]):
         self.audit['purchase_seen']=True
@@ -1434,6 +1485,13 @@ class Reader:
  def bid(self,im):
     # Freeze only a confirmed final board. Continue polling the original
     # evidence so neither changing bids nor overlays restart the sampler.
+    if self.final_snapshot and self.covered_bid() and self.final_grid is not None:
+        change=cv.absdiff(im[105:405,118:478], self.final_grid)
+        # Compare against the last scanned board so small cumulative
+        # changes cannot hide a late icon. Prices are outside this area.
+        if change.mean()>=3 or np.count_nonzero(change>50)>=28:
+            self.audit['final_grid_changed']=True
+            self.final_snapshot=None
     if self.final_snapshot and self.covered_bid():
         info=self.final_snapshot.copy()
         self.audit.update(self.final_observations)
@@ -1482,7 +1540,11 @@ class Reader:
         self.final_observations={k:self.audit[k] for k in (
             'skill_categories','random_grades','opponent_skills','revealed_through','spent','step')
             if k in self.audit}
-        self.freeze_final(info)
+        if self.disclosures.review.keys() - self.disclosures.proved.keys():
+            # A listed skill category is awaiting its second clean read.
+            self.final_grid=None
+        else:
+            self.freeze_final(info)
     return self.final_view(info,im)
 
  def freeze_final(self,info):

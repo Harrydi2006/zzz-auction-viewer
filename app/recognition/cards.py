@@ -7,6 +7,7 @@ from game_rules import CARDS
 from .legacy import match, norm, value, skill, category
 from .numbers import money
 from .clue_amount import answer_from_lines
+from .history_panel import identify, PRICES
 
 
 # Separate from the menu crops. A result can fade in with very little
@@ -33,6 +34,46 @@ def retry_public_mean(im, k, read, audit):
     audit["public_mean_retry"] = dict(id=k, reads=len(values), conflict=len(set(values)) > 1)
     if len(values) == 2 and values[0] == values[1]:
         return values[0]
+
+
+# Only a green, already acquired slot qualifies. Tight and loose crops
+# must agree. These boxes use exact-pixel caching, including in auctions.
+def retry_boxes(slot):
+    offset = 96 * slot
+    return tuple((x, y + offset, r, b + offset) for x, y, r, b in (
+        (596, 108, 813, 128), (596, 124, 750, 145),
+        (601, 110, 812, 129), (600, 126, 748, 144)))
+
+
+RESULT_BOXES = frozenset(b for slot in range(3) for b in retry_boxes(slot))
+
+
+def retry_result(im, slot, expected, read, audit):
+    words = read(im, list(retry_boxes(slot)))
+    hits = []
+    for (head, conf), (tail, quality) in zip(words[::2], words[1::2]):
+        if conf < .78 or "?" in norm(head):
+            continue
+        text = head
+        if "。" not in head and quality >= .75 and tail.strip():
+            if "?" in norm(tail):
+                continue
+            wrapped = split_number(head, tail)
+            if wrapped:
+                text = head.rsplit("为", 1)[0] + wrapped
+            else:
+                text += tail
+        result = identify(text)
+        if not result or expected and expected != result[0]:
+            continue
+        # A cropped amount ending in a prefix is not a completed answer.
+        if result[1] is not None and not text.strip().endswith(("。","格","件","级","币")):
+            continue
+        hits.append(result)
+    audit.setdefault("clue_retry", []).append(dict(
+        slot=slot+1, expected=expected, count=len(hits), conflict=len(set(hits))>1))
+    if len(hits) == 2 and hits[0] == hits[1]:
+        return hits[0]
 
 
 @dataclass(frozen=True)
@@ -86,9 +127,9 @@ def observe(im, phase, hero, read, mark, facts, audit):
     count = 1 if phase == "pub" else 3
     topboxes = [(598, 109 + 96 * j, 809, 130 + 96 * j) for j in range(count)]
     tops = read(im, topboxes)
-    if not any(score > 0.48 and len(norm(text)) >= 3 for text, score in tops):
-        return None
     given_flags = [bool(mark(im, i)) for i in range(count)]
+    if not any(given_flags) and not any(score > 0.48 and len(norm(text)) >= 3 for text, score in tops):
+        return None
     double = [i for i, (t, q) in enumerate(tops) if len(norm(t)) >= 13 and "。" not in t]
     more = read(im, [(598, 127 + 96 * i, 809, 146 + 96 * i) for i in double])
     lowers = dict(zip(double, more))
@@ -126,11 +167,23 @@ def observe(im, phase, hero, read, mark, facts, audit):
                     accepted=cost,
                 )
             )
+        recovered = None
+        if given and not k:
+            recovered = retry_result(im, i, None, read, audit)
+            if recovered:
+                k = recovered[0]
         card = dict(id=k, price=cost, given=bool(given))
         if given and k and CARDS[k]["f"] == 8:
-            card["amount"] = read_amount(im, i, t, k, top, lower, read, facts, audit)
+            card["amount"] = recovered[1] if recovered else read_amount(
+                im, i, t, k, top, lower, read, facts, audit)
+            if k in (8401,8402) and card["amount"] not in PRICES:
+                card["amount"] = None
             if phase == "pub" and 8500 <= k < 8600 and card["amount"] is None and k not in facts:
                 card["amount"] = retry_public_mean(im, k, read, audit)
+            elif card["amount"] is None and k not in facts:
+                recovered = retry_result(im, i, k, read, audit)
+                if recovered:
+                    card["amount"] = recovered[1]
             card["amountStatus"] = "read" if card["amount"] is not None else "pending"
         offers.append(card)
 

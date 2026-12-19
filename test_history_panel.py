@@ -1,0 +1,121 @@
+"""Recorded layout, synthetic pixels and OCR. No personal images in the release."""
+import sys
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parent/"app"))
+from unittest.mock import patch
+import numpy as np
+
+from reader import Reader
+from recognition import cards, history_panel
+from recognition.evidence import StableObjects
+from selection_evidence import SkillReveals
+
+AMOUNT = "随机1件最高品质藏品的价值为1,050,000。"
+
+
+def test_record():
+    def pair(prefix, body, alternate=None):
+        return history_panel.parse((prefix+"："+body, .95), (alternate or body, .95))
+
+    assert pair("公共线索", AMOUNT) == ("pub",8401,1050000)
+    assert pair("个人线索", "随机显示2件藏品的轮廓、品质和品类。") == ("buy",2602,None)
+    assert pair("竞拍线索", "所有乙级藏品的总占格数为3格。") == ("lot",8105,3)
+    assert pair("公共线索", "所有B级藏品的总价值为63,900。") == ("pub",8302,63900)
+    assert pair("公共线索", AMOUNT, AMOUNT.replace("050","500")) is None
+    assert pair("公共线索", AMOUNT.replace("1,050,000","？")) is None
+    assert pair("公共线索", AMOUNT.replace("1,050,000","1,050,")) is None
+    assert pair("未购线索", AMOUNT) is None
+
+    frame = np.zeros((480,852,3),np.uint8)
+    frame[17:39,772:803] = (5,15,185)
+    frame[19:39,457:543] = (0,207,160)
+    frame[84:95,495:750] = 220
+    assert history_panel.mode(frame)=="record"
+    r=Reader()
+    r.room=r.started=True
+    r.hero=5
+    r.lastRound=4
+    r.final_snapshot={"cap":4100000}
+    r.facts={8302:63900}
+    r.book.entries["pub",2,8401]=dict(id=8401,round=2,source="pub",slot=0)
+    r.current=[dict(x=0,y=0,w=1,h=1,q="A")]
+    assert r.stage(frame) == "history"
+    with patch.object(r,"ocr",
+            return_value=[("公共线索："+AMOUNT,.97),(AMOUNT,.95)]),patch.object(
+            r,"prepare",side_effect=AssertionError("obscured board")):
+        assert "cap" not in r.read(frame) and 8401 not in r.facts
+        assert r.final_snapshot is None
+        info=r.read(frame)
+        assert r.audit["historyPanel"]["recovered"]==[8401]
+        assert r.facts=={8302:63900,8401:1050000} and r.p is None
+        assert r.book.entries["pub",2,8401]["amount"]==1050000
+        assert len(info["receipts"])==1 and len(r.current)==1
+        r.read(frame)
+        assert not r.audit["historyPanel"]["recovered"]
+        table=frame.copy()
+        table[19:39,457:543]=0
+        table[19:39,577:663]=(0,207,160)
+        assert history_panel.mode(table)=="table"
+        r.read(table)
+        assert not r.history.previous
+    r.history.observe(r,[("lot",8105,3),("pub",8302,64000)])
+    r.history.observe(r,[("lot",8105,3),("pub",8302,64000)])
+    assert r.facts[8105]==3 and r.facts[8302]==63900
+    assert r.audit["historyPanel"]["conflicts"]==[8302]
+    assert len(r.book.entries)==1  # no invented rounds or ownership
+    r.reset()
+    assert not r.facts and not r.history.confirmed and not r.book.entries
+
+
+def test_retry():
+    good=[("随机1件占格最多藏品的价值为",.96),("1,050,000。",.98)]
+    def retry(data):
+        return cards.retry_result(None,0,8402,lambda im,b:data,{})
+    assert retry(good*2)==(8402,1050000)
+    assert retry(good+[good[0],("1,000,000。",.95)]) is None
+    assert retry(good+[good[0],("1,050，",.95)]) is None
+    def read(im,boxes):
+        if tuple(boxes)==cards.retry_boxes(0):return good*2
+        return [("",.1)]*len(boxes)
+    r=Reader()
+    for _ in range(2):
+        menu=cards.observe(None,"pub",5,read,lambda *_:True,{},r.audit)
+        r.phase="pub"
+        r.offer_values(4,menu.offers)
+    assert r.facts=={8402:1050000}
+    assert cards.observe(None,"pub",5,read,lambda *_:False,{},r.audit) is None
+
+
+def test_late_board():
+    r=Reader()
+    r.final_grid=np.zeros((300,360,3),np.uint8)
+    r.final_snapshot={"cap":100}
+    frame=np.zeros((480,852,3),np.uint8)
+    with patch.object(r,"covered_bid",return_value=True),patch.object(r,"final_view",return_value="cached"),patch.object(
+            r,"ocr",return_value=[("",0),("",0)]):
+        assert r.bid(frame)=="cached"
+        frame[134:150,128:148]=230
+        assert r.bid(frame)!="cached" and r.final_snapshot is None
+        assert r.audit["final_grid_changed"]
+    tile=dict(x=0,y=0,q="Z",w=3,h=4)
+    better=dict(tile,c="音像文件")
+    tracker=StableObjects()
+    tracker.confirmed=[tile]
+    try:tracker.observe([better],revise=True)
+    except ValueError:pass
+    assert tracker.confirmed==[tile]
+    assert tracker.observe([better],revise=True)==[better]
+    assert tracker.observe([])==[better]
+    skill=SkillReveals()
+    skill.listed.add("音像文件")
+    def read(raw):
+        return skill.observe(5,4,"bid",[better],fresh=True,raw=raw).categories
+    assert not read([]) and not read([better])
+    assert read([better])==("音像文件",)
+
+
+if __name__=="__main__":
+    test_record()
+    test_retry()
+    test_late_board()
+    print("PASS history OCR, ownership, conflicts, live retry, delayed board and reset")

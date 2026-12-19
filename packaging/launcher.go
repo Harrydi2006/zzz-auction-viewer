@@ -6,12 +6,14 @@ import (
 	"bytes"
 	"crypto/sha256"
 	_ "embed"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"syscall"
+	"time"
 )
 
 //go:embed runtime.zip
@@ -66,6 +68,29 @@ func run(root string, args ...string) error {
 	cmd.Stderr = os.Stderr
 	return cmd.Run()
 }
+
+// Windows can briefly deny a directory rename while a file used by
+// the self-test is still open. Keep the verified staging tree intact.
+func installVerified(temp, dest string) error {
+	deadline := time.Now().Add(15 * time.Second)
+	for delay := 100 * time.Millisecond; ; delay = min(delay*2, time.Second) {
+		err := os.Rename(temp, dest)
+		if err == nil {
+			return nil
+		}
+		if !(errors.Is(err, syscall.ERROR_ACCESS_DENIED) ||
+			errors.Is(err, syscall.Errno(32)) || errors.Is(err, syscall.Errno(33))) {
+			return err
+		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return err
+		}
+		fmt.Println("安装目录暂时被占用，正在自动重试…")
+		time.Sleep(min(delay, remaining))
+	}
+}
+
 func mainTask() error {
 	for _, k := range []string{"AUCTION_PEER", "AUCTION_SAVE_IMAGES", "AUCTION_PERF_LOG"} {
 		os.Setenv(k, "0")
@@ -81,7 +106,7 @@ func mainTask() error {
 	hash := sha256.New()
 	hash.Write(runtimeData)
 	hash.Write(viewerData)
-	dest := filepath.Join(parent, fmt.Sprintf("v131-%x", hash.Sum(nil)[:8]))
+	dest := filepath.Join(parent, fmt.Sprintf("v132-%x", hash.Sum(nil)[:8]))
 	if _, err = os.Stat(filepath.Join(dest, "ready")); os.IsNotExist(err) {
 		temp, err := os.MkdirTemp(parent, "setup-")
 		if err != nil {
@@ -103,10 +128,10 @@ func mainTask() error {
 		if err = run(temp, "check.py"); err != nil {
 			return err
 		}
-		if err = os.WriteFile(filepath.Join(temp, "ready"), []byte("v131"), 0600); err != nil {
+		if err = os.WriteFile(filepath.Join(temp, "ready"), []byte("v132"), 0600); err != nil {
 			return err
 		}
-		if err = os.Rename(temp, dest); err != nil {
+		if err = installVerified(temp, dest); err != nil {
 			return err
 		}
 	} else if err != nil {

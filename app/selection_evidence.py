@@ -119,6 +119,8 @@ class SkillReveals:
         self.seen = set()
         self.previous = set()
         self.proved = {}
+        self.listed = set()
+        self.review = {}
         self.pending = None
         self.blocked = False
 
@@ -143,6 +145,7 @@ class SkillReveals:
                 return Reveal(random_grades=True)
             return Reveal()
         if not reliable or not rd:
+            self.review.clear()
             self.pending = None
             return Reveal()
         if rd < self.round:
@@ -162,6 +165,18 @@ class SkillReveals:
         for c, group in tuple(self.proved.items()):
             if now.get(c) != group:
                 del self.proved[c]
+        # History names a fully revealed category, never its contents.
+        # Require two new, clean observations of all its visible members.
+        if self.listed and fresh and raw is not None:
+            visible = complete_groups(raw)
+            for cat in self.listed:
+                group = now.get(cat)
+                if not group or visible.get(cat) != group:
+                    self.review.pop(cat, None)
+                elif self.review.get(cat) == group:
+                    self.proved[cat] = group
+                else:
+                    self.review[cat] = group
         new = self.seen - self.previous
         if (
             rd > 3

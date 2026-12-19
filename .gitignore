@@ -172,3 +172,5 @@ runtime/
 !/docs/images/board.png
 !/docs/images/lot.png
 !/docs/images/settings.png
+!/app/recognition/history_panel.py
+!/test_history_panel.py

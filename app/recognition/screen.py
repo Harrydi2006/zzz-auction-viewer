@@ -6,7 +6,7 @@ from scan import cv
 from recognition.livebid import unchanged, zero_fee
 from .legacy import crop, ocr
 from .numbers import money
-from .cards import PUBLIC_RETRY
+from .cards import PUBLIC_RETRY, RESULT_BOXES
 from game_rules import MAX_SPENT_READING
 
 
@@ -47,7 +47,7 @@ def read_regions(im, boxes, phase, memo, engine, stats=None):
             or (phase in ("bid", "buy", "lot", "pub") and prev[1][1] >= 0.80
                 and not price
                 and b not in ((410,20,438,38),(409,18,439,41),(416,20,433,38))
-                and b not in PUBLIC_RETRY
+                and b not in PUBLIC_RETRY and b not in RESULT_BOXES
                 and unchanged(raw, prev[0]))
         ):
             out[i] = prev[1]
