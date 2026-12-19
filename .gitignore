@@ -168,3 +168,7 @@ runtime/
 !/packaging/*.txt
 !/packaging/*.md
 !/packaging/build.py
+!/docs/images/bid.png
+!/docs/images/board.png
+!/docs/images/lot.png
+!/docs/images/settings.png
