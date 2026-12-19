@@ -145,3 +145,9 @@
 .venv/
 __pycache__/
 logs/
+!/local_data.py
+!/setup_assets.py
+!/app/profile_mode.py
+!/test_setup.py
+!/app/icon_vectors.py
+!/app/recognition/local_stage.py

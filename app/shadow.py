@@ -78,7 +78,7 @@ def predict(room, frame, source, prior, layers=None):
 
         try:
             forecast = read(frame)
-        except (ValueError, IndexError, KeyError):
+        except (FileNotFoundError, ValueError, IndexError, KeyError):
             # Unsupported clue or tile encoding. Keep the logic and residual model.
             forecast = None
 

@@ -2,12 +2,13 @@
 import datetime as dt
 import json,os,re,secrets,time
 from pathlib import Path
+from profile_mode import STORAGE
 from settlement import FinalValue,outcome
 import grid_archive
 from game_rules import PUBLIC, WEALTHY, recorded_venue
 from viewer_version import JOURNAL_VERSION
 
-ROOT=Path(os.environ.get("LOCALAPPDATA",Path.home()))/"AuctionViewerStandalone"/"logs"
+ROOT=Path(os.environ.get("LOCALAPPDATA",Path.home()))/STORAGE/"logs"
 NAME=re.compile(r'[0-9]{8}-[0-9]{6}-[0-9a-f]{8}')
 ACTIONS={'shown','hold','budget','slow','frozen','muted','ratio','withdraw','detached','stale','pin','unpin','resume','retry','frame_error'}
 ENDS={'manual','settle','round_reset','timeout','disconnected','closed','error','replaced','idle','shutdown'}

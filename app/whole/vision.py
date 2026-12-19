@@ -1,7 +1,8 @@
 from frames import *
 from board import source,training_image,predict
 from collections import Counter
-from contour_v2 import decoder
+from contour_v2 import decoder,decode
+from profile_mode import LOCAL
 TYPES=['战术装备','工业物资','珠宝饰品','音像文件','收藏纪念','日用服饰']
 def portrait(im,seat):
     y=[97,173,248,323][seat];return im[y-30:y+29,37:99]
@@ -22,9 +23,11 @@ def norm(z):
     z=z-z.mean(axis=-1,keepdims=True)
     return z/(np.linalg.norm(z,axis=-1,keepdims=True)+.001)
 def faces(im):
+    if LOCAL:return [(0,0.,-1)]*4
     scores=[data['faces']@vec(portrait(im,j))/data['faces'].shape[1]for j in range(4)]
     return [(IDS.get(int(v.argmax()),0) if v.max()>.73 else 0,round(float(v.max()),2),int(v.argmax()))for v in scores]
 def category(im,t):
+    if LOCAL:return None
     # Match only the small monochrome category glyph in the center.
     a=grad(token(im,t,2))
     if a.std()<20:return
@@ -174,9 +177,12 @@ def glyph_batch(im,tiles):
 def board(images):
     if not images:return []
     weak=set()
-    tiles=decoder.read(images[-1][105:405,118:478],weak)
+    tiles=None if LOCAL else decoder.read(images[-1][105:405,118:478],weak)
     engine='contour-v2'
-    if tiles is None:
+    if LOCAL:
+        engine='geometry'
+        tiles=decode(None,images[-1][105:405,118:478])
+    elif tiles is None:
         engine='legacy-v28'
         tiles,_=predict(models,images)
         tiles=refine_cells(images[-1],tiles)

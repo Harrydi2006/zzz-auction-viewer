@@ -1,12 +1,13 @@
 """Window-only observer. No desktop capture, keyboard hooks or input automation."""
 import ctypes,os,sys,time,threading,json,traceback
 from pathlib import Path
+from profile_mode import STORAGE, LOCAL
 from viewer_version import VERSION
 # The policy tables are small. Do not fan out BLAS worker teams in the
 # game process's vicinity. This variable only affects this helper process.
 os.environ['OPENBLAS_NUM_THREADS']='1'
 APP=Path(__file__).resolve().parent
-HOME=Path(os.environ["LOCALAPPDATA"])/"AuctionViewerStandalone"
+HOME=Path(os.environ["LOCALAPPDATA"])/STORAGE
 NATIVE=HOME/"native"
 NATIVE.mkdir(parents=True,exist_ok=True)
 if not sys.stdout:sys.stdout=open(os.devnull,'w')
@@ -325,7 +326,7 @@ class Viewer:
                 label=('助手 · 已暂停' if self.prefs['paused'] else '等待《绝区零》' if not self.target else
                        '切回游戏后继续' if not self.fore else '正在核对拍卖阶段' if self.rounds.candidate else
                        '已连接 · 等待下局' if self.rounds.after else '已连接 · 未见拍卖面板')
-                self.strip.compact(label,self.prefs['paused'])
+                self.strip.compact(("实验 · " if LOCAL else "")+label,self.prefs['paused'])
             else:self.strip.draw(self.latest,self.prefs['paused'],self.pending)
             if self.ack:
                 self.last_action,data,action,stamp=self.ack

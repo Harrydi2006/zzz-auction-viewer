@@ -37,9 +37,14 @@ def forward(net,k,x):
 
 def cpu_fields(net,a):
     assert a.shape==(300,360,3)
-    x,e=describe(a)
-    p=forward(net,'x',x)
-    link=forward(net,'e',e)[:,1]
+    if net is None:
+        # Conservative geometric fallback: require strong fill and seam evidence.
+        p=np.zeros((120,13)); p[:,0]=1
+        link=np.zeros(218)
+    else:
+        x,e=describe(a)
+        p=forward(net,'x',x)
+        link=forward(net,'e',e)[:,1]
     lum=a.max(2)
     center=lum.reshape(10,30,12,30).transpose(0,2,1,3)[:,:,5:25,5:25]
     fraction=(center>60).mean((2,3)).ravel()

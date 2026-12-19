@@ -9,16 +9,18 @@ from pathlib import Path
 def check():
     root = Path(__file__).resolve().parent
     sys.path.insert(0, str(root / "app"))
+    import details
+    import journal
     import numpy as np
-    import reader, journal, details
-    from scan import ref
+    import reader
+    from decision.bid_ev import auction
+    from decision.final import break_even, ceiling
+    from decision.opponents import Ledger as Opponents
     from game_rules import VENUES
-    from decision.final import ceiling, break_even
     from item_prior import Ledger
     from manifest import refs
-    from decision.bid_ev import auction
-    from decision.opponents import Ledger as Opponents
     from recognition.legacy import board
+    from scan import ref
 
     with tempfile.TemporaryDirectory() as tmp:
         log = journal.Journal(tmp)
@@ -27,15 +29,26 @@ def check():
         log.finish("manual")
     r = reader.Reader()
     assert r.stage(np.zeros((480, 852, 3), dtype=np.uint8)) == "idle"
-    for sec, phase in zip(
-        [118, 142, 164, 240, 274, 630], ["buy", "pub", "lot", "bid", "settle", "settle"]
-    ):
-        assert r.stage(ref(sec)) == phase
-    board([ref(118)])
-    assert len(refs()) == 355
+    from profile_mode import ART, LOCAL
+
+    if LOCAL:
+        print("EXPERIMENTAL: synthetic priors, OCR, no portrait matching.")
+        if ART:
+            from item_fingerprint import atlas, catalog_bank
+
+            assert atlas().shape == (355, 192) and refs().shape == (355, 384)
+            for grade in ("S", "Z"):
+                assert len(catalog_bank(grade)[0])
+            print("Local item vectors OK")
+        board([np.zeros((480, 852, 3), dtype=np.uint8)])
+        assert (
+            len(r.ocr(np.zeros((480, 852, 3), dtype=np.uint8), [(465, 16, 516, 34)]))
+            == 1
+        )
+    else:
+        test_templates(r, ref, board, refs)
     assert len(details.page()) > 1000
-    assert len(r.ocr(ref(118), [(465, 16, 516, 34)])) == 1
-    print("OCR, panel, stage templates and catalogue OK")
+    print("Reader and panel OK")
     for room, rules in VENUES.items():
         b = reader.Bank(room=room)
         Ledger().before("99999999-000000", room)
@@ -53,7 +66,9 @@ def check():
         )
         print("Venue OK", rules.increment, bid, len(policy))
     if os.name == "nt":
-        import desktop, tkinter as tk
+        import tkinter as tk
+
+        import desktop
 
         root = tk.Tk()
         root.withdraw()
@@ -64,17 +79,24 @@ def check():
         print("Native overlay render OK")
 
 
-if __name__ == "__main__":
-    import hashlib
+def test_templates(r, ref, board, refs):
+    for sec, phase in zip(
+        [118, 142, 164, 240, 274, 630], ["buy", "pub", "lot", "bid", "settle", "settle"]
+    ):
+        assert r.stage(ref(sec)) == phase
+    board([ref(118)])
+    assert len(refs()) == 355
+    assert len(r.ocr(ref(118), [(465, 16, 516, 34)])) == 1
+    print("Templates and catalogue OK")
 
-    base = Path(__file__).resolve().parent
-    for line in (base / "assets.sha256").read_text(encoding="ascii").splitlines():
-        expected, name = line.split("  ", 1)
-        path = base / name
-        if (
-            not path.is_file()
-            or hashlib.sha256(path.read_bytes()).hexdigest() != expected
-        ):
-            raise SystemExit("Missing or changed resource: " + name)
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from setup_assets import mode
+
+    try:
+        print("Resources:", mode())
+    except ValueError:
+        raise SystemExit("Missing or changed files. Run Install.cmd.")
     if "--assets" not in sys.argv:
         check()

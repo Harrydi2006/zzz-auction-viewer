@@ -1,28 +1,13 @@
 """Offline catalogue matching. Descriptors only, no display assets."""
 import cv2 as cv
 from pathlib import Path
+from profile_mode import LOCAL,ART
 import numpy as np,json
 from functools import lru_cache
 P=Path(__file__).parent
 NAMES=json.loads((P/'names.json').read_text(encoding='utf8'))
 ITEMS=json.loads((P/'facts.json').read_text(encoding='utf8'))['items']
-# BGR backgrounds; art may be highlighted, so normalize each channel.
-BG={'C':(106,105,104),'B':(99,91,30),'A':(160,54,90),'S':(22,153,182),'Z':(65,52,181)}
-@lru_cache(1)
-def projection():
-    r=np.random.default_rng(9232571)
-    return (r.normal(size=(16*16*3,192))/np.sqrt(192)).astype('f')
-GRADIENT=np.linspace(-1,1,16,dtype='f').reshape(1,16,1,1)
-GRADIENT_POWER=(GRADIENT*GRADIENT).mean()
-def embedding(tiles):
-    a=np.asarray(tiles,dtype=np.float32).reshape(-1,16,16,3)
-    # Discard the background mean and linear brightness gradients.
-    a=a-a.mean((1,2),keepdims=True)
-    y=GRADIENT
-    a-=y*(a*y).mean((1,2),keepdims=True)/GRADIENT_POWER
-    code=a.reshape(len(a),-1)@projection()
-    return code/np.maximum(.001,np.linalg.norm(code,axis=1)[:,None])
-
+from icon_vectors import embedding,BG,catalog_features
 @lru_cache(1)
 def atlas():
     with np.load(P/'models'/'fingerprints.npz',allow_pickle=False) as z:
@@ -38,6 +23,7 @@ def patch(im,t,settle=False):
     return X,Y,min(w,h)*unit
 
 def similarities(im,t,settle=False):
+    if not ART:return
     g=t.get('q')
     if g not in BG or t.get('region') or not t.get('w') or not t.get('h'):return
     x,y,size=patch(im,t,settle)
@@ -145,16 +131,8 @@ def pose_bank():
 
 @lru_cache(1)
 def pose_shapes():
+    if not ART:return frozenset()
     return frozenset(tuple(ITEMS[j][2:4]) for j in catalog_bank()[0])
-
-
-def catalog_features(chips):
-    """Ignore the catalogue's lower-right Z badge in both domains."""
-    from manifest import feature
-    a=np.array(chips,dtype='f',copy=True)
-    # Fill the corner with the patch mean so the badge cannot vote.
-    a[:,10:,10:]=a[:,:10].mean((1,2),keepdims=True)
-    return embedding(a),feature(a)
 
 
 @lru_cache(2)
@@ -228,7 +206,7 @@ def live_pose(im,t):
     if t['q']=='Z' and (w,h) not in pose_shapes():return
     tile=im[105+30*y:105+30*(y+h),118+30*x:118+30*(x+w)]
     if tile.shape!=(30*h,30*w,3):return
-    if t['q']=='S':return catalog_pose(tile,t)
+    if LOCAL or t['q']=='S':return catalog_pose(tile,t)
     ids,first,second=pose_bank()
     if (w,h) not in {tuple(ITEMS[i][2:4]) for i in ids}:return catalog_pose(tile,t)
     a,b=pose_features(tile[None])
@@ -324,7 +302,7 @@ class Identity:
         recent=any(self.votes.get(k) and 0<=now-self.votes[k][-1][1]<2.8 for k in retry)
         return self.last is None or now-self.last>=(.08 if recent else .135)
     def read(self,im,tiles,now,settle=False,framed=(),small=(),extra=(),retry=(),reuse=False):
-        if im is None or not tiles:return
+        if not ART or im is None or not tiles:return
         if not self.due(now,retry):return
         self.last=now
         current={}
@@ -376,6 +354,7 @@ class Identity:
         self.last_pixels=pixels
         self.pending=current
     def scan(self,im,now,confirmed=(),*,received=False,retry=()):
+        if not ART:return []
         if received:
             self.picture_until=now+3.0
         if not self.due(now,retry):return self.art
@@ -512,6 +491,7 @@ def picture_worker():
 
 
 def detailed_icon(grid, t):
+    if not ART:return
     from manifest import feature, refs
     x, y, w, h = locate(t)
     cx, cy = x*30+w*15, y*30+h*15

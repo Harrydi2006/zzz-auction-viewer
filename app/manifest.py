@@ -4,23 +4,13 @@ from functools import lru_cache
 from item_fingerprint import ITEMS,NAMES,BG
 from grid_geometry import rect
 from pathlib import Path
+from profile_mode import ART
 import time
 SHAPES=sorted(set(tuple(i[2:4]) for i in ITEMS))
 GRADES='CBASZ'
 POOL={(g,w,h):np.array([i for i,(q,c,x,y,v) in enumerate(ITEMS) if (g,w,h)==(q,x,y)],int)
       for g in GRADES for w,h in SHAPES}
-@lru_cache(1)
-def basis():
-    return np.random.default_rng(351).normal(size=(16*16*3,384)).astype('f')
-def feature(raw):
-    m=np.array(raw,dtype='f').reshape(-1,16,16,3)
-    m-=m.mean((1,2),keepdims=True)
-    y=np.linspace(-1,1,16,dtype='f').reshape(1,16,1,1)
-    m-=y*(m*y).mean((1,2),keepdims=True)/(y*y).mean()
-    g=m.mean(3,keepdims=True)
-    m=.65*m+.35*g
-    a=m.reshape(len(m),-1)@basis()
-    return a/np.maximum(.001,np.linalg.norm(a,axis=1,keepdims=True))
+from icon_vectors import feature
 @lru_cache(1)
 def refs():
     with np.load(Path(__file__).parent/'models'/'items23.npz',allow_pickle=False) as f:
@@ -45,6 +35,7 @@ def descriptor(pic,x,y,w,h):
         for dx,dy in ((0,0),(1,0),(-1,0),(0,1),(0,-1)):
             yield cv.resize(cv.getRectSubPix(pic,(side,side),(loc[0]+dx,loc[1]+dy)),(16,16),interpolation=cv.INTER_AREA)
 def extract(pic, *, poses=False):
+    if not ART:return []
     # Revisit the original pixels, not the already downsampled receipt.
     if poses:
         from item_fingerprint import catalog_pose
