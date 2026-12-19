@@ -162,3 +162,9 @@ runtime/
 !/trained/categories.npz
 !/trained/roles.npz
 !/VALIDATION.md
+!/packaging/launcher.go
+!/packaging/runtime_zip.py
+!/packaging/wheels.sha256
+!/packaging/*.txt
+!/packaging/*.md
+!/packaging/build.py

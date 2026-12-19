@@ -1,18 +1,18 @@
-# 发布前授权核对
+# 资源来源与授权风险
 
-**结论：暂缓公开发布实时程序、源码及配套资源。** 下列记录用于联系权利人和核查授权范围，不构成许可或法律意见。文件分包只隔离资料，无法消除实时辅助本身的协议风险。
+**未获得游戏运营方对实时助手的明确授权。使用、传播可能带来账号和协议风险。** 下列记录用于联系权利人和核查授权范围，不构成许可或法律意见。文件分包只隔离资料，无法消除实时辅助本身的协议风险。
 
-| 对象 | 核查记录 | 公开前需解决的问题 |
+| 对象 | 核查记录 | 授权风险及注意事项 |
 | --- | --- | --- |
 | 实时看屏和建议 | [国服游戏协议](https://webstatic.mihoyo.com/nap/event/puzzle/pz_96sslqhR_A/index.html?game_biz=nap_cn)涉及未经授权第三方程序的制作、使用、发布和传播，第三方软件定义涉及游戏优势。第二十六条另涉及游戏画面。 | 向运营方书面说明窗口采集、实时估值、竞价提示、历史学习、发布源码及安装包的范围，确认哪些允许。未找到只读、免费或开源的明确豁免。 |
 | 物品图鉴及识别特征 | [CHanGO / MatthewHA233](https://github.com/MatthewHA233/zzz-auction#许可证和声明) 的代码为 GPL-3.0，其 [NOTICE](https://github.com/MatthewHA233/zzz-auction/blob/main/NOTICE) 明确排除游戏素材和数据，另列 DUKE 图鉴及类型图标来源。 | 核实原图、图鉴与派生特征的权利。不得把上游代码许可证套用到游戏资源。若复用受许可代码，另核对源码、署名和许可文本义务。 |
 | 物品和线索表 | [ZenlessData 版本记录](https://git.mero.moe/dimbreath/ZenlessData/src/commit/ef3976edca6e7ede665a931085f2743ce65bf873) 的再分发权限未能确认。 | 核实表格与文字的来源和许可，或用独立且有权分发的输入重建。 |
-| 场次统计 | [LLsetnow 对局数据](https://github.com/LLsetnow/ZZZ-Auction-Sim/tree/2621458e60dea962b81f56ac6e91e303cb6f4a81/data) 所在版本根目录和 data 目录未发现明确许可证。新贵和富豪场保留由其生成的件数、占格、价格联合行等。 | 取得相应许可或以获授权数据重建，尤其注意逐行统计与对局的对应关系。 |
+| 场次统计 | [LLsetnow 对局数据](https://github.com/LLsetnow/ZZZ-Auction-Sim/tree/2621458e60dea962b81f56ac6e91e303cb6f4a81/data) 所在版本根目录和 data 目录未发现明确许可证。新贵和富豪场的原始联合行仅用于内部对照，默认版使用统计参数与分箱结果。 | 取得相应许可或以获授权数据重建，尤其注意逐行统计与对局的对应关系。 |
 | 画面和训练产物 | regions 含固定界面局部，vectors 含头像描述和品类模板，其他文件含图标匹配、识别权重和场次先验。 | 审核游戏和录像来源，分别确认模板、特征、权重和编译产物分发权限。不能仅凭转成数组判定有权公开。 |
 
-默认版资源见 trained.sha256。原版 23 项资源见 assets.sha256。默认版保留其中的模型与加速模块，完整本地候选包还包括旧模板和数据。原生 CPU 和 CUDA 的对应源码位于 rust 与 cuda。第三方 Python 包由安装器从包索引安装，不捆绑解释器或依赖轮子。依赖许可可查 [NumPy](https://pypi.org/project/numpy/)、[OpenCV](https://pypi.org/project/opencv-python/)、[RapidOCR](https://pypi.org/project/rapidocr-onnxruntime/)、[ONNX Runtime](https://pypi.org/project/onnxruntime/)、[Windows Capture](https://pypi.org/project/windows-capture/) 和 [Pillow](https://pypi.org/project/pillow/)。若改为捆绑依赖，需另核查轮子、OCR 模型、传递依赖和随附声明。
+默认版资源见 trained.sha256。原版 23 项资源见 assets.sha256。默认版保留其中的模型与加速模块，完整本地候选包还包括旧模板和数据。原生 CPU 和 CUDA 的对应源码位于 rust 与 cuda。离线 EXE 包含解释器与依赖，见[随附声明](packaging/README.md)。源码版由安装器从包索引安装。依赖许可可查 [NumPy](https://pypi.org/project/numpy/)、[OpenCV](https://pypi.org/project/opencv-python/)、[RapidOCR](https://pypi.org/project/rapidocr-onnxruntime/)、[ONNX Runtime](https://pypi.org/project/onnxruntime/)、[Windows Capture](https://pypi.org/project/windows-capture/) 和 [Pillow](https://pypi.org/project/pillow/)。若改为捆绑依赖，需另核查轮子、OCR 模型、传递依赖和随附声明。
 
-本地候选版没有为自有代码指定开源许可。各方原有权利保留。公开前还需确定代码授权、重新审核依赖和素材清单，并使用无个人身份信息的提交历史和发布账号。
+本仓库未为自有代码授予开源许可。各方原有权利保留。公开前还需确定代码授权、重新审核依赖和素材清单，并使用无个人身份信息的提交历史和发布账号。
 
 ## 同类工具的处理方式
 
@@ -26,4 +26,4 @@
 
 统计模型保留场次的数值分布、品质件数组合、分箱统计和拟合系数。部分统计源自上表的外部数据及本地观察。未包含玩家标识、对局编号、时间序列、完整实局记录或用户历史日志。训练和汇总不自动解决底层素材、数据来源或游戏协议的限制。公开前仍需按实际授权审查这些衍生产物以及 CPU 与 GPU 运行依赖。
 
-运行时按需下载 [Astral CPython Windows 构建](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215)，由安装器核对固定摘要。不要将安装后的解释器、依赖和日志重新打包。两种配置均非官方授权声明，安装器自检通过也不表示可公开分发。
+源码版运行时按需下载 [Astral CPython Windows 构建](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215)，由安装器核对固定摘要。不要将安装后的解释器、依赖和日志重新打包。两种配置均非官方授权声明，安装器自检通过也不表示可公开分发。
