@@ -220,7 +220,7 @@ class Refinement:
                 and all(k in CARDS for k in ids) and not any(c.get("given") for c in offers)):
             # Price is paid only after winning. Competitor raises cannot
             # change the value of a clue or restart a pending sample.
-            menu = (reader.lastRound, quote_ids(reader.phase, rows), reader.reach, reader.spent or 0, reader.phase)
+            menu = (reader.lastRound, quote_ids(reader.phase, rows, reader.tiles), reader.reach, reader.spent or 0, reader.phase)
         if self.key != key or (menu != self.menu and (
                 menu or reader.phase not in ("buy","lot") or
                 (self.menu and self.menu[-1]!=reader.phase) or any(c.get("given") for c in offers))):

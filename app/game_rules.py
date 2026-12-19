@@ -27,6 +27,20 @@ GRADES = "CBASZ"
 REVEAL_FIELDS = {1: "s", 2: "q", 3: "qs", 4: "qscp", 5: "c", 6: "sc", 7: "qsc", 8: "qc"}
 
 
+def proven_highest(facts, tiles):
+    """Require observed presence and exclude every higher grade, independent of samples."""
+    if 8001 in facts:
+        return facts[8001]
+    visible = {t.get("q") for t in tiles}
+    for i in reversed(range(len(GRADES))):
+        grade = GRADES[i]
+        values = [facts[k] for k in (8101+i, 8202+i, 8301+i, 8500+i) if k in facts]
+        if grade in visible or any(v > 0 for v in values):
+            return grade
+        if not values:
+            return None
+
+
 def reveal_fields(key):
     card = CARDS.get(key)
     if not card or card["f"] == 8:

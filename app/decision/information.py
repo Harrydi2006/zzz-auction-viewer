@@ -25,6 +25,10 @@ def quote(catalogue, k, p, round_no=4, reach=None, spent=0):
 
 
 def _quote(catalogue, k, p, round_no, reach, spent):
+    if k == 8001 and p.get("provenHighest"):
+        grade = p["provenHighest"]
+        p.setdefault("_precision", {})[k] = dict(sameGrade=grade, known=True)
+        return 0, f"已确定最高品质为 {grade} 级"
     if p.get("solver") == "empirical":
         if "openingDraws" not in p:
             return 0, "暂无可用物品组合"

@@ -1,8 +1,8 @@
-# 拍卖大亨实时看屏助手 · v135
+# 拍卖大亨实时看屏助手 · v136
 
 玩《绝区零》拍卖大亨时，在小窗里看**哪张线索值得买、箱子大概值多少、竞价到哪儿该停**。支持大众场、新贵场和富豪场。助手只读取游戏窗口画面，所有操作都由你在游戏里完成。
 
-**[下载 Windows 10 / 11 x64 离线版](https://github.com/LH0310/zzz-auction-viewer/releases/download/v135/AuctionViewer-v135-win-x64.exe)** · [发布页](https://github.com/LH0310/zzz-auction-viewer/releases/tag/v135) · [校验文件](https://github.com/LH0310/zzz-auction-viewer/releases/download/v135/SHA256SUMS)
+**[下载 Windows 10 / 11 x64 离线版](https://github.com/LH0310/zzz-auction-viewer/releases/download/v136/AuctionViewer-v136-win-x64.exe)** · [发布页](https://github.com/LH0310/zzz-auction-viewer/releases/tag/v136) · [校验文件](https://github.com/LH0310/zzz-auction-viewer/releases/download/v136/SHA256SUMS)
 
 > 非官方工具，未获得游戏运营方明确授权。即使只看屏、手动操作，也存在账号处罚风险。请先阅读[授权说明](RIGHTS.md)，仅在获准的环境中使用。
 
@@ -23,6 +23,8 @@
 图中建议优先拍 **第 2 张**。游戏里的出价按钮是 **12,000 币**，建议上限是 **28,000 币**。两者相差的 16,000 币只是剩余加价空间。已经领先就不用再加，下一次出价会超过上限时就可以停了。
 
 如果某张卡显示「待核」，说明它的样本还不够。其他卡会先显示上限，当前推荐只比较已有报价的卡片。「待核」不代表这张卡价值为零。
+
+私购时，如果两张同价卡从同一范围抽取，且一张能看到另一张的全部信息并多看字段或件数，助手只给信息更多的卡报价。另一张保留原卡位，标为「同价已覆盖」。竞拍时仍逐张估价。已看到 Z 级藏品或有数字线索能确定最高品质时，最高品质卡直接按零增益处理。
 
 ### 漏读了线索怎么办？
 
@@ -80,10 +82,10 @@
 在下载目录打开命令提示符，运行以下命令，将输出与发布页的 `SHA256SUMS` 逐位核对。摘要可以检查文件是否发生变化，无法确认发布者身份。
 
 ```bat
-certutil -hashfile AuctionViewer-v135-win-x64.exe SHA256
+certutil -hashfile AuctionViewer-v136-win-x64.exe SHA256
 ```
 
-- 只做离线自检可运行 `AuctionViewer-v135-win-x64.exe --check`。
+- 只做离线自检可运行 `AuctionViewer-v136-win-x64.exe --check`。
 - 卸载时关闭小窗，删除 EXE 和 `%LOCALAPPDATA%\AuctionViewerReleases` 下对应的版本目录。设置、历史记录和学习数据按[隐私说明](PRIVACY.md)另行处理。
 - 第三方依赖和许可见[构建说明](packaging/README.md)。
 
@@ -117,7 +119,7 @@ python -m venv .venv
 <details>
 <summary>可选的本地图鉴导入</summary>
 
-仅使用自己有权使用的输入。可在首次安装前放入同版本的专用资源 ZIP，或兼容的图鉴 ZIP。安装程序按顺序检查 AuctionViewer-v135-Resources-PRIVATE.zip、AuctionViewer-v135-Windows-PRIVATE.zip、auction-catalog.json、zzz-auction-main.zip，否则直接使用模型内的数值字段。安装器不会执行 ZIP 内脚本。完成安装后优先复用已校验的资源。
+仅使用自己有权使用的输入。可在首次安装前放入同版本的专用资源 ZIP，或兼容的图鉴 ZIP。安装程序按顺序检查 AuctionViewer-v136-Resources-PRIVATE.zip、AuctionViewer-v136-Windows-PRIVATE.zip、auction-catalog.json、zzz-auction-main.zip，否则直接使用模型内的数值字段。安装器不会执行 ZIP 内脚本。完成安装后优先复用已校验的资源。
 
 图鉴 ZIP 只应含一份 auction-catalog.json，图标放在该文件旁的 items/ 或 android/app/src/main/assets/img/items/，按图鉴顺序命名为 0.webp 到 354.webp。模型核对 355 件物品的品质、品类、尺寸和价格的顺序。不会保留图鉴原文、描述或外部链接。带图标时本机生成四组匹配特征，该路径未验证真实图标准确率。详见[来源及使用范围](RIGHTS.md)。
 

@@ -686,7 +686,7 @@ class Stream:
         if menu:
             from decision.menu import offer_rows, quote_ids
             rows = offer_rows(offers)
-            if quote_ids(reader.phase, rows) == menu[1]:
+            if quote_ids(reader.phase, rows, reader.tiles) == menu[1]:
                 self.fees = (menu, tuple(fee for k, fee, _ in rows if k in menu[1]))
         self.request_work(reader, evidence, signature(post), menu)
         result = self.latest

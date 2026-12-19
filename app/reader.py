@@ -853,7 +853,7 @@ class Reader:
         and not any(self.audit.get(k) for k in ('unstable_grid','deferred_marks','value_conflict',
                     'skill_transition','unverified_rare','picker_open','disputed_rare'))):
         hint=information_hint(private_rows,self.rules.buy_price,self.facts,self.key[0],
-                              {k for _,_,k in self.book.entries})
+                              {k for _,_,k in self.book.entries},self.tiles)
         if hint:view.update(hint,mode='read',informationOnly=True)
     self.price_axis.project(view)
     return view
@@ -1451,7 +1451,7 @@ class Reader:
         and not any(given for _,_,given in rows) and not self.audit.get("lot_lock")
         and not self.audit.get("lot_pending")):
         return out("pass","整箱价值已确定","无需再买线索",exactValue=True,**info)
-    active=(r,quote_ids(phase,rows),self.reach,self.spent or 0,phase)
+    active=(r,quote_ids(phase,rows,self.tiles),self.reach,self.spent or 0,phase)
     ready=(self.box and self.box.get('_purchase',(None,))[0]==active
            and not any(given for _,_,given in rows))
     if (phase=='buy' or (phase=='lot' and self.refiner.menu)) and self.refiner.pending(self.key) and not ready:
@@ -1481,7 +1481,7 @@ class Reader:
         post["_menuPhase"]=phase
     if self.box and self.box.get("_purchase"):
         post=dict(post,_purchase=self.box["_purchase"])
-    view=choose(self.bank,post,phase,r,rows,self.reach,self.spent or 0,info)
+    view=choose(self.bank,post,phase,r,rows,self.reach,self.spent or 0,info,self.tiles)
     if self.stream and not any(g for _,_,g in rows):
         self.menu_advice.apply(view,(self.key,phase,r,self.reach,self.spent),time.monotonic())
     if phase=='lot':

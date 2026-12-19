@@ -1,32 +1,51 @@
 """Score the current offers. Never choose a slot from an incomplete menu."""
 
-from game_rules import CARDS, coins, txt
+from game_rules import CARDS, coins, txt, reveal_fields, proven_highest
 from presentation import out
 from .information import quote, SPARSE_QUOTE
 
 
-def quote_ids(phase, rows):
-    """A uniform grade draw can be subsampled to any smaller draw from the same pool."""
+def quote_ids(phase, rows, tiles=()):
+    """Subsample a richer uniform draw only when the eligible pools match."""
     ids = tuple(k for k, _, _ in rows)
     if (phase != "buy" or len(ids) != 3 or len(set(ids)) != 3
-            or len({fee for _, fee, _ in rows}) != 1
             or any(k not in CARDS or given or not fee or fee <= 0 or fee % 100
                    for k, fee, given in rows)):
         return ids
-    draws = {k: CARDS[k]["args"][1] for k in ids
-             if CARDS[k]["f"] == 2 and CARDS[k]["args"][0] == 2}
-    largest = max(draws.values(), default=0)
-    return tuple(k for k in ids if draws.get(k, largest) == largest)
+    draws = {k: (fee, CARDS[k]["f"], CARDS[k]["args"][1], set(reveal_fields(k)))
+             for k, fee, _ in rows if CARDS[k]["f"] in (2, 14, 15, 16)}
+    # Match random_clues.candidates and Bank.evaluate. A point or region
+    # does not identify the start of a known rectangle.
+    known = []
+    for t in tiles:
+        fields = {"p"} if "itemId" in t else set()
+        if t.get("w") and not t.get("region") and not t.get("dashed"):
+            fields.add("s")
+            fields.update(f for f in "qc" if t.get(f))
+        known.append(fields)
+
+    def covered(k):
+        fee, family, n, fields = draws[k]
+        for price, group, size, richer in draws.values():
+            if (price != fee or group != family or size < n or not fields <= richer
+                    or (size == n and fields == richer)):
+                continue
+            if family == 2 and any(fields <= seen and not richer <= seen for seen in known):
+                continue
+            return True
+        return False
+
+    return tuple(k for k in ids if k not in draws or not covered(k))
 
 
 def offer_rows(offers):
     return [(c.get("id"), c.get("price"), c.get("given")) for c in offers]
 
 
-def choose(bank, post, phase, r, rows, reach, spent, context=None):
+def choose(bank, post, phase, r, rows, reach, spent, context=None, tiles=()):
     info = dict(context or {})
     menu, prices = post.get("_purchase", (None, {}))
-    active = quote_ids(phase, rows)
+    active = quote_ids(phase, rows, tiles)
     if phase not in ("buy","lot") or menu != (r, active, reach, spent,phase):
         prices = {}
     picks = []
@@ -48,7 +67,7 @@ def choose(bank, post, phase, r, rows, reach, spent, context=None):
             continue
         if k not in active:
             picks.append(dict(slot=j+1, name=txt(k), fee=price, budget=None, gain=None,
-                              dominated=True, priceLabel="同价件数少", why="同价可看更多件的品质"))
+                              dominated=True, priceLabel="同价已覆盖", why="同价另有卡能看到全部这些信息"))
             continue
         if k in prices:
             budget, why, precision, caps = prices[k]
@@ -78,7 +97,7 @@ def choose(bank, post, phase, r, rows, reach, spent, context=None):
             why=f"{count} 件合看 · {method} · 模型估计增收 {budget:,} 币"
         if precision and precision.get("ignoredOutline") and budget:
             why = f"仅用品质和品类 · 模型估计增收 {budget:,} 币"
-        if precision and not budget:
+        if precision and not budget and not precision.get("known"):
             drop = precision.get("before", 0) - precision.get("after", 0)
             hint = "暂不建议付费"
             if drop > 0:
@@ -151,7 +170,7 @@ def choose(bank, post, phase, r, rows, reach, spent, context=None):
     )
 
 
-def information_hint(rows, price, facts, closed, received):
+def information_hint(rows, price, facts, closed, received, tiles=()):
     """Rank equal-price private offers by coverage, without estimating profit."""
     from game_rules import CARDS, GRADES, reveal_fields
 
@@ -159,7 +178,12 @@ def information_hint(rows, price, facts, closed, received):
             or any(k not in CARDS or fee != price or given for k, fee, given in rows)):
         return {}
 
+    active = quote_ids("buy", rows, tiles)
     def rank(k):
+        if k not in active:
+            return 0, "同价另有卡能看到全部这些信息"
+        if k == 8001 and proven_highest(facts, tiles):
+            return 0, "最高品质已确定"
         if k in facts or (k in received and CARDS[k]["f"] != 2):
             return 0, "已有这条线索"
         for i, grade in enumerate(GRADES):

@@ -5,7 +5,7 @@ from threading import Lock
 
 import numpy as np
 from valuation.venue import venue_data
-from game_rules import PUBLIC, NEWCOMER_RULES, WEALTHY, CARDS, CATS, GRADES, ITEMS
+from game_rules import PUBLIC, NEWCOMER_RULES, WEALTHY, CARDS, CATS, GRADES, ITEMS, proven_highest
 from valuation.spatial import Layouts
 from .constraints import Plan
 from grid_geometry import free_mask, FULL
@@ -469,6 +469,7 @@ class Bank:
             source=self,
             closed="",
             seen=set(facts),
+            provenHighest=proven_highest(facts, tiles),
         )
         if weights is None and hasattr(self, "item_log_ratio"):
             from valuation.posterior import reweight

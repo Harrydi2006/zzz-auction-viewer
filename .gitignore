@@ -149,6 +149,7 @@ logs/
 !/setup_assets.py
 !/app/profile_mode.py
 !/test_setup.py
+!/test_clue_skip.py
 !/app/icon_vectors.py
 !/app/recognition/local_stage.py
 !/runtime.ps1
