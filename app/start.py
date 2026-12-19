@@ -9,7 +9,7 @@ def html_template():
     html=(BASE/'index.html').read_text(encoding='utf8').replace('__VIEWER_VERSION__',VERSION)
 
     if LOCAL:
-        html=html.replace('大众场使用同场统计，新贵场使用 50 局，富豪场使用 392 局。','实验模式使用合成场次先验，缺少图像模型和头像识别，估值未经校准。').replace('<body>','<body><p>实验模式 · 合成先验 · 仅供研究</p>')
+        html=html.replace('大众场使用同场统计，新贵场使用 50 局，富豪场使用 392 局。','使用训练权重与场次统计。头像和品类使用训练模型，货值分布由场次统计校准。').replace('<body>','<body><p>统计模型 · 本地识别 · 仅供研究</p>')
     return html
 os.chdir(BASE)
 if not sys.stdout:sys.stdout=open(os.devnull,'w')

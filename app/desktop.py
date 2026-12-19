@@ -326,7 +326,7 @@ class Viewer:
                 label=('助手 · 已暂停' if self.prefs['paused'] else '等待《绝区零》' if not self.target else
                        '切回游戏后继续' if not self.fore else '正在核对拍卖阶段' if self.rounds.candidate else
                        '已连接 · 等待下局' if self.rounds.after else '已连接 · 未见拍卖面板')
-                self.strip.compact(("实验 · " if LOCAL else "")+label,self.prefs['paused'])
+                self.strip.compact(("模型 · " if LOCAL else "")+label,self.prefs['paused'])
             else:self.strip.draw(self.latest,self.prefs['paused'],self.pending)
             if self.ack:
                 self.last_action,data,action,stamp=self.ack

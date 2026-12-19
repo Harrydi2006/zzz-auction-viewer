@@ -1,10 +1,31 @@
-"""Build a minimal local profile from an operator-supplied factual catalogue."""
+"""Build runtime tables from the fitted models or a compatible user catalogue."""
 
 import hashlib
 import json
 import re
+from pathlib import Path
 
 import numpy as np
+
+TRAINED = Path(__file__).resolve().parent / "trained"
+
+
+def default_catalogue():
+    with np.load(TRAINED / "now59a.npz", allow_pickle=False) as m:
+        data = []
+        for i in range(355):
+            h, w = divmod(int(m["end"][m["size"][i]]) - 1, 12)
+            data.append(
+                [
+                    GRADES[m["zs"][i]],
+                    str(m["cats"][m["cat"][i]]),
+                    w + 1,
+                    h + 1,
+                    int(m["price"][i]),
+                ]
+            )
+    return data
+
 
 GRADES = "CBASZ"
 CATS = "战术装备 工业物资 珠宝饰品 音像文件 收藏纪念 日用服饰".split()
@@ -18,9 +39,13 @@ def encode(x):
 
 
 def catalogue(path):
-    if path.stat().st_size > 4_000_000:
+    if path is not None and path.stat().st_size > 4_000_000:
         raise ValueError("图鉴文件过大")
-    rows = json.loads(path.read_text(encoding="utf-8-sig"))["items"]
+    rows = (
+        default_catalogue()
+        if path is None
+        else json.loads(path.read_text(encoding="utf-8-sig"))["items"]
+    )
     names = []
     items = []
     for i, r in enumerate(rows):
@@ -128,73 +153,48 @@ def build(path, root):
     )
     save("names.json", names)
     save("whole/lexicon.json", words)
-    # Explicit modelling assumptions. No recorded matches or results.
-    rng = np.random.default_rng(42)
-    profiles = {}
-    reach = {}
-    price = np.array([r[-1] for r in items])
-    area = np.array([r[2] * r[3] for r in items])
-    grade = np.array([GRADES.index(r[0]) for r in items])
-    freq = (price / 10000.0) ** -0.65
-    for j, (room, center, start, step) in enumerate(
-        zip(
-            ROOMS,
-            [[17, 9, 4, 0.6, 0.08], [6, 6, 8, 5, 1], [4, 5, 7, 8, 2]],
-            (80000, 250000, 600000),
-            (20000, 250000, 500000),
-        )
+    import shutil
+
+    prior = json.loads((TRAINED / "priors.json").read_text(encoding="utf8"))
+    for n in (
+        "models/contour_v2.npz",
+        "models/now59a.npz",
+        "models/contour_cuda.ptx",
+        "valuation/auction_cpu.dll",
     ):
-        rows = []
-        close = []
-        histogram = {str(k): {} for k in (2, 3, 4)}
-        for attempt in range(4000):
-            count = rng.poisson(center)
-            ids = []
-            for g, n in enumerate(count):
-                ids.extend(
-                    rng.choice(len(items), size=n, p=normalize(freq * (grade == g)))
-                )
-            occ = int(area[ids].sum())
-            if not 40 <= occ <= 120:
-                continue
-            value = int(price[ids].sum())
-            rows.append([*count.tolist(), occ, value])
-            bid = int(
-                start
-                + max(0, round((value * rng.uniform(0.65, 1.25) - start) / step)) * step
-            )
-            close.append(bid)
-            hist = histogram[str(2 + len(rows) % 3)]
-            hist[bid] = hist.get(bid, 0) + 1
-            if len(rows) == 180:
-                break
-        if len(rows) < 180:
-            raise ValueError("无法建立合成先验")
-        profiles[room] = [row[:5] for row in rows]
-        reach[room] = {"2": 1, "3": 1, "4": 1}
-        if not j:
-            np.savez_compressed(
-                root / "app/low.npz",
-                cut=CUT,
-                freq=normalize(freq),
-                occupancy=[np.mean(np.array(rows)[:, 5]), np.std(np.array(rows)[:, 5])],
-                gross=np.array(rows)[:, 6],
-                closes=close,
-            )
-        else:
-            tag = ("", "newcomer", "wealthy")[j]
-            save(
-                "valuation/" + tag + ".json",
-                dict(
-                    cut=CUT,
-                    days={CUT: len(rows)},
-                    room=room,
-                    jointRows=rows,
-                    visibleCloses=close,
-                    synthetic=True,
-                ),
-            )
-            save("decision/" + tag + "_closes.json", histogram)
+        dest = root / "app" / n
+        dest.parent.mkdir(exist_ok=True, parents=True)
+        shutil.copyfile(TRAINED / dest.name, dest)
+    public = prior["rooms"][ROOMS[0]]
+    prices = np.repeat(*np.array(public["prices"], int).T)
+    np.savez_compressed(
+        root / "app/low.npz",
+        cut=CUT,
+        freq=public["freq"],
+        gross=public["gross"],
+        occupancy=public["occupancy"],
+        closes=prices,
+    )
+    profiles = {ROOMS[0]: public["profiles"]}
+    for room, tag in zip(ROOMS[1:], ("newcomer", "wealthy")):
+        stats = prior["rooms"][room]
+        counts = np.array(stats["centres"])
+        n = len(counts)
+        rng = np.random.default_rng(n)
+
+        # Recover representative rows from fitted conditional moments and marginal quantiles.
+        predicted = np.column_stack([np.ones(n), counts]) @ stats["beta"]
+        predicted += rng.multivariate_normal([0, 0], stats["cov"], size=n)
+        area = np.maximum(np.rint(predicted[:, 0]).clip(1, 120), counts.sum(1))
+        values = np.repeat(*np.array(stats["bins"]).T)
+        gross = values[predicted[:, 1].argsort().argsort()]
+        rows = np.column_stack([counts, area, gross]).astype(int).tolist()
+        profiles[room] = counts.tolist()
+        save(
+            "valuation/" + tag + ".json",
+            dict(room=room, cut=CUT, days={CUT: n}, jointRows=rows, trained=True),
+        )
+        save("decision/" + tag + "_closes.json", stats["market"])
     save(
         "initial_stock.json",
         dict(
@@ -203,14 +203,10 @@ def build(path, root):
             publicDay=CUT,
             games=[],
             profiles=profiles,
-            synthetic=True,
+            trained=True,
         ),
     )
-    save("reach_counts.json", reach)
-
-
-def normalize(w):
-    return w / w.sum()
+    save("reach_counts.json", prior["reach"])
 
 
 def build_zip(source, root):

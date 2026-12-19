@@ -61,6 +61,40 @@ class Conditional:
         )
         self.sigma = max(0.18, np.std(y - x @ self.beta, ddof=1))
 
+    @classmethod
+    def fit_prior(cls, room, extra):
+        from profile_mode import LOCAL
+        if not LOCAL or room == "大众场":
+            rows = list(extra) if room == "大众场" else prior(room) + list(extra)
+            return cls(np.asarray(rows), venue_data(room)[1])
+        # Merge the training scatter matrix with local observations. The final
+        # column is log value relative to the independent-item baseline.
+        state = fitted(room)["sufficient"]
+        obj = cls.__new__(cls)
+        obj.mu = np.asarray(state["mu"])
+        obj.var = np.asarray(state["var"])
+        n = state["n"]
+        mean = np.asarray(state["mean"])
+        scatter = np.asarray(state["scatter"])
+        if len(extra):
+            rows = np.asarray(extra, float)
+            a = np.column_stack([terms(rows), np.log(rows[:,6])-obj.reference(rows)[0]])
+            delta = a.mean(0)-mean
+            centered = a-a.mean(0)
+            scatter += centered.T @ centered + np.outer(delta,delta)*(n*len(a)/(n+len(a)))
+            mean += delta*(len(a)/(n+len(a)))
+            n += len(a)
+        obj.n = n
+        obj.center = mean[:-1]
+        obj.sd = np.maximum(np.sqrt(scatter.diagonal()[:-1]/n),[1,1,1,1,.5,3,.5,.04,.25])
+        obj.offset = mean[-1]*n/(n+16)
+        gram = scatter[:-1,:-1]/np.outer(obj.sd,obj.sd)
+        target = scatter[:-1,-1]/obj.sd
+        obj.beta = np.linalg.solve(gram+24*np.eye(len(target)),target)
+        residual = scatter[-1,-1] - 2*obj.beta@target + obj.beta@gram@obj.beta
+        obj.sigma = max(.18, np.sqrt(max(0,residual)/(n-1)))
+        return obj
+
     def reference(self, x):
         mu = x[:, :5] @ self.mu
         var = x[:, :5] @ self.var
@@ -154,7 +188,19 @@ class Residual:
 
 @lru_cache(2)
 def model(room):
-    return Residual(room)
+    from profile_mode import LOCAL
+    if not LOCAL:
+        return Residual(room)
+    result = Residual.__new__(Residual)
+    result.base = Conditional.fit_prior(room, ())
+    trained = fitted(room)["network"]
+    result.u, result.v = np.array(trained["u"]), np.array(trained["v"])
+    return result
+
+
+@lru_cache(2)
+def fitted(room):
+    return json.loads((P.parent/"trained/priors.json").read_text(encoding="utf8"))["rooms"][room]
 
 
 def pool(w, values, edges, prob):

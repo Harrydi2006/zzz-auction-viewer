@@ -1,11 +1,11 @@
 """Public-room price anchors. Parameters are hypotheses, not game odds."""
 import numpy as np
-from game_rules import P, CURRENT_FROM
+import json
+from game_rules import P
 # Post-adjustment price anchors for cold starts only. A last-visible bid
 # is never logged as a confirmed reply or counted as an additional game.
-with np.load(P/'low.npz',allow_pickle=False) as seed:
-    if str(seed["cut"])!=CURRENT_FROM:raise ValueError("竞价参考版本不一致")
-    MARKET=seed['closes']
+_seed=json.loads((P.parent/"trained/priors.json").read_text(encoding="utf8"))["rooms"]["大众场"]
+MARKET=np.repeat(*np.asarray(_seed["prices"],dtype=int).T)
 CENTER=float(np.median(MARKET))
 WIDTH=max(60000.,float(MARKET.std()))
 

@@ -403,7 +403,7 @@ class HUD(Paint):
         scene=dict(bid='终拍',buy='选购',lot='线索竞拍',pub='公示',settle='结算').get(x.get('phase'),'待机')
         self.txt(200,18.5,scene,15,YELLOW,'bold',59,'l',True,.5)
         trace=(x.get('journal') or {}).get('grid') or {}
-        flag='合成先验' if LOCAL else '日志异常' if (x.get('journal') or {}).get('ok') is False else '格盘缺帧' if trace.get('error') or trace.get('dropped') else '局后更新' if updating else (f"#{x['match']:02d}" if type(x.get('match'))==int else VERSION)
+        flag='统计模型' if LOCAL else '日志异常' if (x.get('journal') or {}).get('ok') is False else '格盘缺帧' if trace.get('error') or trace.get('dropped') else '局后更新' if updating else (f"#{x['match']:02d}" if type(x.get('match'))==int else VERSION)
         if x.get('secondsLeft') is not None and flag[0] in '#v':
             flag=str(x['secondsLeft'])+'s'
         self.txt(299,19,flag,12,ASH if flag[0] in '#v' else YELLOW,'bold',39,'r')

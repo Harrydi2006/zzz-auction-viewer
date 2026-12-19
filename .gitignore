@@ -151,3 +151,14 @@ logs/
 !/test_setup.py
 !/app/icon_vectors.py
 !/app/recognition/local_stage.py
+!/runtime.ps1
+!/trained.sha256
+!/trained/contour_cuda.ptx
+!/trained/contour_v2.npz
+!/trained/now59a.npz
+!/trained/auction_cpu.dll
+!/trained/priors.json
+runtime/
+!/trained/categories.npz
+!/trained/roles.npz
+!/VALIDATION.md

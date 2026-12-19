@@ -2,23 +2,19 @@
 setlocal
 cd /d "%~dp0" || exit /b 1
 if not exist "assets.sha256" goto error
-if not exist ".venv\Scripts\python.exe" (
-  where py >nul 2>&1
-  if errorlevel 1 (
-    python -m venv .venv || goto error
-  ) else (
-    py -3.12 -m venv .venv || goto error
-  )
-)
-".venv\Scripts\python.exe" -I -c "import sys,struct,tkinter; assert sys.version_info[:2]==(3,12) and struct.calcsize('P')==8" || goto error
-".venv\Scripts\python.exe" -I -m pip install --only-binary=:all: -r requirements.txt || goto error
+echo [1/3] Checking Python and preparing a private environment...
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -File "%~dp0runtime.ps1" || goto error
+echo [2/3] Installing dependencies...
+".venv\Scripts\python.exe" -I -m pip install --disable-pip-version-check --only-binary=:all: -r requirements.txt || goto error
 ".venv\Scripts\python.exe" -I -m pip check || goto error
+echo [3/3] Verifying models and testing the viewer...
 ".venv\Scripts\python.exe" -I -B -X utf8 setup_assets.py || goto error
 ".venv\Scripts\python.exe" -I -B -X utf8 check.py || goto error
+echo v131>".venv\viewer.ready" || goto error
 echo Ready. Run Launch.cmd after reviewing README.md and RIGHTS.md.
 if /i not "%~1"=="--test" pause
 exit /b 0
 :error
-echo Installation failed. Check Python 3.12 x64, dependencies and authorized resources.
+echo Installation failed. Check the messages above. See README.md for offline and manual setup.
 if /i not "%~1"=="--test" pause
 exit /b 1

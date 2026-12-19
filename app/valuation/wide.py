@@ -98,18 +98,33 @@ def calibrate(post, tiles, closed):
     from .posterior import quantiles
     from .venue import wealthy_rows
 
-    ref = wealthy_rows()
+    from profile_mode import LOCAL
+    if LOCAL:
+        from shadow_density import fitted
+        from game_rules import WEALTHY
+        model = fitted(WEALTHY.name)["wideKernel"]
+        hist = np.asarray(model["hist"])
+        ref = hist[:, :3]
+        multiplicity = hist[:, 4]
+        source_values = hist[:, 3] * 50000
+        upper = model["maxValue"]
+        width = model["width"]
+    else:
+        ref = wealthy_rows()
+        multiplicity = 1
+        source_values = ref[:, 6]
+        upper = source_values.max()
+        width = max(250000.0, 1.06 * source_values.std() * len(ref) ** (-0.2))
     d = len(closed)
     counts = np.array([sum(t.get("q") == g for t in tiles) for g in closed])
     delta = np.sqrt(ref[:, :d] + 0.375) - np.sqrt(counts + 0.375)
-    prior = np.exp(-2 * (delta**2).sum(1))
+    prior = multiplicity * np.exp(-2 * (delta**2).sum(1))
     prior /= prior.sum()
     v, w = post["v"], post["w"]
     # Smooth both distributions with the same Gaussian kernel. A half tick
     # avoids singular ratios near a point mass. Unrepresented tails stay out.
-    width = max(250000.0, 1.06 * ref[:, 6].std() * len(ref) ** (-0.2))
     step = 50000
-    grid = np.arange(0, max(v.max(), ref[:, 6].max()) + step, step)
+    grid = np.arange(0, max(v.max(), upper) + step, step)
 
     def density(x, mass):
         h = np.bincount(
@@ -117,7 +132,7 @@ def calibrate(post, tiles, closed):
         )
         return np.exp(-0.5 * ((grid[:, None] - grid[h > 0]) / width) ** 2) @ h[h > 0]
 
-    ratio = density(ref[:, 6], prior) / np.maximum(1e-12, density(v, w))
+    ratio = density(source_values, prior) / np.maximum(1e-12, density(v, w))
     new = w * np.interp(v, grid, ratio)
     if not new.sum():
         return

@@ -11,6 +11,7 @@ import numpy as np,json
 P=Path(__file__).parent
 BASE=json.loads((P/'initial_stock.json').read_text(encoding='utf8'))
 if BASE['catalog']!=NAMES:raise ValueError('先验图鉴版本不匹配')
+FITTED=json.loads((P.parent/"trained/priors.json").read_text(encoding="utf8"))["rooms"]
 GRADES='CBASZ'
 G=np.array([GRADES.index(t[0])for t in ITEMS])
 DIR=8.
@@ -66,6 +67,13 @@ class Prior:
         size=len(ITEMS)
         copies=np.zeros(size);certain=np.zeros(size,int);possible=np.zeros(size,int);boxes=np.zeros(size);seen=np.zeros(size,int)
         missing=np.zeros(size,int)
+        seed=FITTED[room].get('stock')
+        if seed and not public:
+            self.public=seed['n']
+            self.n+=self.public
+            self.s_counts=tuple(seed['s'])+self.s_counts
+            for target,key in [(copies,"copies"),(boxes,"boxes"),(certain,"yes"),(possible,"maybe"),(seen,"seen")]:
+                target[:]=seed[key]
         for index,items in enumerate(games):
             blocked=masked.get(index,())
             if blocked:

@@ -6,8 +6,9 @@ import unittest
 import zipfile
 from pathlib import Path
 from unittest.mock import patch
-import setup_assets as setup
+
 import local_data
+import setup_assets as setup
 
 
 class Setup(unittest.TestCase):
@@ -73,3 +74,23 @@ class Setup(unittest.TestCase):
                 self.assertEqual(
                     predict(frame, engine), expected if conf > 0.75 else "idle"
                 )
+
+    def test_default_pack(self):
+        setup.verify_models()
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            local_data.build(None, root)
+            app = root / "app"
+            self.assertEqual(
+                {f.relative_to(root).as_posix() for f in app.rglob("*") if f.is_file()},
+                setup.LOCAL,
+            )
+            seed = json.loads((app / "initial_stock.json").read_bytes())
+            self.assertEqual(seed["games"], [])
+            self.assertEqual(
+                [len(seed["profiles"][room]) for room in local_data.ROOMS],
+                [31, 50, 392],
+            )
+            for n in setup.BUNDLED:
+                self.assertEqual(setup.digest((root / n).read_bytes()), setup.FULL[n])
+            self.assertEqual(len(json.loads((app / "names.json").read_bytes())), 355)

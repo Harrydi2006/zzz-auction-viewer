@@ -21,21 +21,24 @@ def venue_data(room):
         raise ValueError("先验数据批次与版本不一致")
     ids = None
     if room == PUBLIC.name:
-        with np.load(P/"low.npz", allow_pickle=False) as seed:
-            if str(seed["cut"]) != CURRENT_FROM:
-                raise ValueError("大众场先验日期不符")
-            freq=seed["freq"]
-            totals=seed["gross"]
-            occupancy=tuple(seed["occupancy"])
+        base=json.loads((P.parent/"trained/priors.json").read_text(encoding="utf8"))["rooms"][room]
+        freq=np.asarray(base['freq'])
+        totals=np.asarray(base['gross'])
+        occupancy=tuple(base['occupancy'])
     elif room in (NEWCOMER, WEALTHY.name):
         filename = "newcomer.json" if room == NEWCOMER else "wealthy.json"
         data=json.loads((P/"valuation"/filename).read_text(encoding="utf8"))
         if data["room"] != room or data["cut"]!=CURRENT_FROM or min(data["days"])<CURRENT_FROM:
             raise ValueError(room+"先验日期或场次不符")
         rows = np.array(data["jointRows"],int)
-        freq = Catalogue(rows).weight
+        if data.get("trained"):
+            stats=json.loads((P.parent/"trained/priors.json").read_text(encoding="utf8"))["rooms"][room]
+            freq=np.array(stats["freq"])
+        else:
+            freq = Catalogue(rows).weight
         totals = rows[:, 6]
         occupancy = (float(rows[:, 5].mean()), max(1.0, float(rows[:, 5].std())))
+        if data.get("trained"):occupancy=tuple(stats["occupancy"])
         ids = None
     else:
         raise ValueError("未配置该场次的估值先验")

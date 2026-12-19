@@ -216,6 +216,11 @@ def close_probability(prices):
     from game_rules import P
 
     data = json.loads((P / "valuation/wealthy.json").read_text(encoding="utf8"))
+    if data.get("trained"):
+        params=json.loads((P.parent/"trained/priors.json").read_text(encoding="utf8"))["rooms"][WEALTHY.name]["closeKernel"]
+        lookup=np.vstack([params["floor"],params["cdf"]])
+        idx=np.searchsorted(params["prices"],prices,side="right")
+        return np.arange(lookup.shape[1])*50000.,lookup[idx]
     pair = [
         (r[-1], p)
         for r, p in zip(data["jointRows"], data["visibleCloses"], strict=True)

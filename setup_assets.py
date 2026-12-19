@@ -17,6 +17,27 @@ FULL = {
     )
 }
 LOCAL = {n for n in FULL if n.endswith(".json") or n == "app/low.npz"}
+BUNDLED = {
+    n
+    for n in FULL
+    if Path(n).name
+    in ("now59a.npz", "contour_v2.npz", "auction_cpu.dll", "contour_cuda.ptx")
+}
+LOCAL.update(BUNDLED)
+TRAINED = {
+    n: h
+    for h, n in (
+        line.split("  ", 1)
+        for line in (ROOT / "trained.sha256").read_text().splitlines()
+    )
+}
+
+
+def verify_models():
+    if not valid(ROOT, TRAINED):
+        raise ValueError("模型校验未通过，请重新解压安装包")
+
+
 ICONS = {
     "app/models/" + name + ".npz"
     for name in ("items23", "fingerprints", "s_catalog", "z_catalog")
@@ -38,12 +59,14 @@ def valid(folder, table):
 
 
 def mode():
+    verify_models()
     if not STAMP.exists() and valid(ROOT, FULL):
         return "full"
     if STAMP.exists():
         d = json.loads(STAMP.read_text("ascii"))
         if (
             set(d) in (LOCAL, LOCAL | ICONS)
+            and all(d[n] == FULL[n] for n in BUNDLED)
             and valid(ROOT, d)
             and not any((ROOT / n).exists() for n in FULL.keys() - set(d))
         ):
@@ -77,9 +100,10 @@ def copy_pack(source, stage):
 
 
 def prepare(source):
+    verify_models()
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
         stage = Path(tmp)
-        local = source.suffix.lower() == ".json"
+        local = source is None or source.suffix.lower() == ".json"
         catalog_zip = False
         if not local and source.is_file():
             with zipfile.ZipFile(source) as z:
@@ -138,23 +162,9 @@ def select():
         p = ROOT / name
         if p.is_file():
             return p
-    import tkinter as tk
-    from tkinter import filedialog, messagebox
-
-    r = tk.Tk()
-    r.withdraw()
-    if not messagebox.askokcancel(
-        "本地配置",
-        "请选择有权使用的 v131 资源 ZIP、图鉴 ZIP 或 355 件图鉴 JSON。\n仅图鉴时使用实验模式，估值基于合成样本，部分识别不可用。\n不下载游戏资料，不上传任何文件。请先确认游戏与资源授权。",
-    ):
-        raise SystemExit(1)
-    name = filedialog.askopenfilename(
-        title="选择 ZIP 或图鉴 JSON", filetypes=[("ZIP / JSON", "*.zip *.json")]
-    )
-    r.destroy()
-    if not name:
-        raise SystemExit(1)
-    return Path(name)
+    if STAMP.exists() or any((ROOT / n).exists() for n in FULL):
+        raise ValueError("资源不完整或被改动。请在全新目录解压，避免覆盖已有安装。")
+    return "default"
 
 
 if __name__ == "__main__":
@@ -162,7 +172,7 @@ if __name__ == "__main__":
     try:
         path = select()
         if path is not None:
-            print("Verified:", prepare(path))
+            print("Verified:", prepare(None if path == "default" else path))
     except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile) as e:
         raise SystemExit(
             "Setup failed: " + (str(e) if type(e) == ValueError else type(e).__name__)

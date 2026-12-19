@@ -10,7 +10,7 @@
 | 场次统计 | [LLsetnow 对局数据](https://github.com/LLsetnow/ZZZ-Auction-Sim/tree/2621458e60dea962b81f56ac6e91e303cb6f4a81/data) 所在版本根目录和 data 目录未发现明确许可证。新贵和富豪场保留由其生成的件数、占格、价格联合行等。 | 取得相应许可或以获授权数据重建，尤其注意逐行统计与对局的对应关系。 |
 | 画面和训练产物 | regions 含固定界面局部，vectors 含头像描述和品类模板，其他文件含图标匹配、识别权重和场次先验。 | 审核游戏和录像来源，分别确认模板、特征、权重和编译产物分发权限。不能仅凭转成数组判定有权公开。 |
 
-资源清单见 assets.sha256。源码仓库不含这些文件，完整本地候选包包含全部文件。原生 CPU 和 CUDA 的对应源码位于 rust 与 cuda。第三方 Python 包由安装器从包索引安装，不捆绑解释器或依赖轮子。依赖许可可查 [NumPy](https://pypi.org/project/numpy/)、[OpenCV](https://pypi.org/project/opencv-python/)、[RapidOCR](https://pypi.org/project/rapidocr-onnxruntime/)、[ONNX Runtime](https://pypi.org/project/onnxruntime/)、[Windows Capture](https://pypi.org/project/windows-capture/) 和 [Pillow](https://pypi.org/project/pillow/)。若改为捆绑依赖，需另核查轮子、OCR 模型、传递依赖和随附声明。
+默认版资源见 trained.sha256。原版 23 项资源见 assets.sha256。默认版保留其中的模型与加速模块，完整本地候选包还包括旧模板和数据。原生 CPU 和 CUDA 的对应源码位于 rust 与 cuda。第三方 Python 包由安装器从包索引安装，不捆绑解释器或依赖轮子。依赖许可可查 [NumPy](https://pypi.org/project/numpy/)、[OpenCV](https://pypi.org/project/opencv-python/)、[RapidOCR](https://pypi.org/project/rapidocr-onnxruntime/)、[ONNX Runtime](https://pypi.org/project/onnxruntime/)、[Windows Capture](https://pypi.org/project/windows-capture/) 和 [Pillow](https://pypi.org/project/pillow/)。若改为捆绑依赖，需另核查轮子、OCR 模型、传递依赖和随附声明。
 
 本地候选版没有为自有代码指定开源许可。各方原有权利保留。公开前还需确定代码授权、重新审核依赖和素材清单，并使用无个人身份信息的提交历史和发布账号。
 
@@ -20,4 +20,10 @@
 - [MatthewHA233 的 NOTICE](https://github.com/MatthewHA233/zzz-auction/blob/main/NOTICE) 把代码和素材分开，说明了图鉴、图片、类型图标的来源。其 [特征构建脚本](https://github.com/MatthewHA233/zzz-auction/blob/main/tools/make-art.py) 展示了按编号处理图标的方法。本项目独立实现特征生成。
 - [ZZZGG](https://github.com/SangonomiyaSomi/ZZZGG) 将设置和统计留在用户电脑上，列明图鉴来源。[GenshinSubtitles](https://github.com/Masker00/GenshinSubtitles) 将首装数据准备与运行分开，校验输入并复用索引。本项目只接收用户有权使用的本地输入，不内置远程拉取地址。
 
-实验版源码不含上述 23 个文件。图鉴模式使用本地输入、代码中的线索规则、既有算法参数及新生成的合成先验，不依赖原资源 ZIP 或 LLsetnow 原始数据。部分代码仍含面向该游戏的识别用语、规则和既有拟合参数。代码、模型和数据分别审查。运行时本地生成、提供免责说明、仅供研究或免费发布都不能替代所需许可。
+## 模型版分发核对
+
+默认版包含研发过程中得到的模型、统计参数、自编译原生模块和对应的 Rust、CUDA 源码。格盘网络由项目独立训练，已比对训练导出。now59a 是研究项目的既有模型，附有 355 项品质、品类、尺寸及价格输入，不能把它描述为只含神经网络权重。该模型从导出文件加载，未从头重训核验其完整来源。
+
+统计模型保留场次的数值分布、品质件数组合、分箱统计和拟合系数。部分统计源自上表的外部数据及本地观察。未包含玩家标识、对局编号、时间序列、完整实局记录或用户历史日志。训练和汇总不自动解决底层素材、数据来源或游戏协议的限制。公开前仍需按实际授权审查这些衍生产物以及 CPU 与 GPU 运行依赖。
+
+运行时按需下载 [Astral CPython Windows 构建](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215)，由安装器核对固定摘要。不要将安装后的解释器、依赖和日志重新打包。两种配置均非官方授权声明，安装器自检通过也不表示可公开分发。

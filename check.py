@@ -19,7 +19,7 @@ def check():
     from game_rules import VENUES
     from item_prior import Ledger
     from manifest import refs
-    from recognition.legacy import board
+    from recognition.legacy import board, faces
     from scan import ref
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -27,12 +27,17 @@ def check():
         log.begin()
         assert not log.failed and log.settlement_image is None
         log.finish("manual")
+    from contour_v2 import decoder
+    from shadow_net import weights
+
+    assert decoder.net is not None and weights()["price"].size == 356
     r = reader.Reader()
     assert r.stage(np.zeros((480, 852, 3), dtype=np.uint8)) == "idle"
     from profile_mode import ART, LOCAL
 
+    assert len(faces(np.zeros((480, 852, 3), dtype=np.uint8))) == 4
     if LOCAL:
-        print("EXPERIMENTAL: synthetic priors, OCR, no portrait matching.")
+        print("Trained models: OCR, grid, category and portrait.")
         if ART:
             from item_fingerprint import atlas, catalog_bank
 
@@ -51,7 +56,8 @@ def check():
     print("Reader and panel OK")
     for room, rules in VENUES.items():
         b = reader.Bank(room=room)
-        Ledger().before("99999999-000000", room)
+        prior = Ledger().before("99999999-000000", room)
+        prior.apply(b)
         p = reader.Evidence.capture("", [], {}, (0, 0.0)).estimate(
             b, (), Opponents(rules).before("")
         )

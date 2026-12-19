@@ -1,3 +1,7 @@
 *.cmd -text
 *.py text eol=lf
 *.sha256 text eol=lf
+
+/trained/* -text
+*.ps1 text eol=crlf
+/trained/*.ptx binary

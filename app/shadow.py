@@ -48,8 +48,7 @@ def history(folder, key, room):
             )
         except (ValueError, KeyError, TypeError, OSError, AttributeError, IndexError):
             continue
-    train = rows if room == PUBLIC.name else d.prior(room) + rows
-    cond = d.Conditional(np.array(train), d.venue_data(room)[1])
+    cond = d.Conditional.fit_prior(room,rows)
     net = d.Residual(room, rows) if room == PUBLIC.name and len(rows) >= 8 else None
     return cond, net, len(rows)
 
@@ -100,7 +99,7 @@ def live_prior(rows):
     import shadow_density as d
 
     room = WEALTHY.name
-    cond = d.Conditional(np.asarray(d.prior(room) + list(rows)), d.venue_data(room)[1])
+    cond = d.Conditional.fit_prior(room,rows)
     return cond, None, len(rows)
 
 
