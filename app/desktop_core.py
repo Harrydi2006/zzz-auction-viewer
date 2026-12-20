@@ -311,5 +311,7 @@ class ReaderCommands:
                 continue
             if action=='zero' and not rounds.reader.paid_seen:
                 rounds.zero=not rounds.zero
+            elif action=='refresh' and not rounds.reader.done and rounds.reader.phase!='settle':
+                rounds.reader.refresh_grid()
             elif action=='opponent':
                 rounds.reader.remielle=value

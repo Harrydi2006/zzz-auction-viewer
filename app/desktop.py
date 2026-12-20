@@ -195,7 +195,16 @@ class Viewer:
             self.detach('manual');self.next_find=0;self.next_start=0
         if key=='expand':
             self.strip.expanded=not self.strip.expanded
-        if key=='reset':self.strip.fixed=None
+        if key=='refresh' and self.latest.get('match') and self.worker.enabled:
+            self.worker.commands.send(self.latest['match'],'refresh')
+            self.worker.change(True)
+            self.worker.price_wake.set()
+            self.strip.stop_motion()
+            self.review=self.ack=None
+            self.audio.cancel()
+            self.latest=status('正在重读格盘','保留本局线索和投入')
+            self.strip.draw(self.latest,False,self.pending)
+            return
         if key=='zero' and (self.latest.get('allowZero') or self.latest.get('feeSource')=='confirmed_zero'):
             self.worker.commands.send(self.latest.get('match'),'zero')
             self.worker.change(self.worker.enabled)

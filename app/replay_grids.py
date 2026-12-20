@@ -15,6 +15,7 @@ def rerun(reader,phase,ctx,pic):
     frame=np.zeros((480,852,3),dtype=np.uint8)
     frame[105:405,118:478]=pic
     reader.options(ctx['role'],'auto')
+    if ctx.get('refresh'):reader.refresh_grid()
     reader.phase=phase
     reader.hero=ctx['hero']
     reader.lastRound=ctx['previous']

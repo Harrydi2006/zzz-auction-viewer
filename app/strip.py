@@ -123,7 +123,7 @@ class Strip:
         if self.hot is not None and x.get('hist') and self.data.get('hist')!=x['hist']:
             self.hot=None
         key=(display_fields(x),paused,self.expanded,
-             bool(self.fixed),updating,self.hot,self.over,self.menu)
+             updating,self.hot,self.over,self.menu)
         if self.last==key:return
         self.last=key;self.data=x
         if paused or updating or self.menu:
@@ -136,10 +136,10 @@ class Strip:
         if self.timer is not None:
             self.root.after_cancel(self.timer)
             self.timer=None
-        _,paused,expanded,fixed,updating,hot,over,menu=self.last
+        _,paused,expanded,updating,hot,over,menu=self.last
         start=time.monotonic()
         view=self.motion_state.view(self.data,start,hot is not None)
-        self.present(*paint(view,self.s,expanded,paused,fixed,updating,hot,over,menu))
+        self.present(*paint(view,self.s,expanded,paused,updating,hot,over,menu))
         if '_cursor' in view:
             # Account for raster time. No queued catch-up frames on a busy PC.
             delay=max(4,round(1000*(1/60-(time.monotonic()-start))))

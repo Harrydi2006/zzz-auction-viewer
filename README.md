@@ -1,10 +1,10 @@
-# 拍卖大亨实时看屏助手 · v136
+# 拍卖大亨实时看屏助手 · v138
 
 自研代码采用 [MIT + NO CLAUDE（MITNC-1.0）](LICENSE)，排除 Anthropic 等指定主体。模型、数据和第三方组件另见[授权范围](RIGHTS.md#代码许可范围)。
 
 玩《绝区零》拍卖大亨时，在小窗里看**哪张线索值得买、箱子大概值多少、竞价到哪儿该停**。支持大众场、新贵场和富豪场。助手只读取游戏窗口画面，所有操作都由你在游戏里完成。
 
-**[下载 Windows 10 / 11 x64 离线版](https://github.com/LH0310/zzz-auction-viewer/releases/download/v136/AuctionViewer-v136-win-x64.exe)** · [发布页](https://github.com/LH0310/zzz-auction-viewer/releases/tag/v136) · [校验文件](https://github.com/LH0310/zzz-auction-viewer/releases/download/v136/SHA256SUMS)
+**[下载 Windows 10 / 11 x64 离线版](https://github.com/LH0310/zzz-auction-viewer/releases/download/v138/AuctionViewer-v138-win-x64.exe)** · [发布页](https://github.com/LH0310/zzz-auction-viewer/releases/tag/v138) · [校验文件](https://github.com/LH0310/zzz-auction-viewer/releases/download/v138/SHA256SUMS)
 
 > 非官方工具，未获得游戏运营方明确授权。即使只看屏、手动操作，也存在账号处罚风险。请先阅读[授权说明](RIGHTS.md)，仅在获准的环境中使用。
 
@@ -38,6 +38,8 @@
 
 把鼠标移到色块上，可以查看位置、品质、尺寸和已识别的品类。图里选中的是一件占 **2×2 格的 A 级战术装备**。虚线框表示只确认了该格被占用，物品可能更大。再点一次格盘就能收起。
 
+**格盘认错了？** 等遮挡或动画消失后，点小窗顶部的「刷新」。助手会重新识别格盘，清掉基于旧轮廓的估值，保留本局已确认的线索、投入和竞价记录。等新估值出现后再出价。暂停、设置和结算时不会显示这个按钮。
+
 ### 终拍时，把下一次出价和建议上限比一比
 
 ![终拍展开视图，现价 510 万，建议最高出价 610 万，货值中位数 620 万](docs/images/bid.png)
@@ -55,10 +57,10 @@
 
 ## 小窗操作和常见问题
 
-- **挡住游戏了**。拖动小窗空白处换位置，点「归位」恢复自动定位。
+- **挡住游戏了**。拖动小窗空白处换位置。
 - **想回看上一局**。点「详情」打开本机回看页。点「×」退出助手。
 - **一直显示「等待《绝区零》」**。确认游戏已打开并切回游戏窗口。显示「已连接 · 未见拍卖面板」时，说明已找到游戏，等拍卖面板出现即可。
-- **角色或格盘对不上**。先等动画和遮挡消失。如果仍然不对，打开「设置」调整角色识别，必要时再点「清空本局并重新识别」。
+- **角色对不上**。打开「设置」调整角色识别。只有需要重置整局时，才点「清空本局并重新识别」。
 
 <details>
 <summary>查看设置截图，调整透明度、角色和提示音</summary>
@@ -84,10 +86,10 @@
 在下载目录打开命令提示符，运行以下命令，将输出与发布页的 `SHA256SUMS` 逐位核对。摘要可以检查文件是否发生变化，无法确认发布者身份。
 
 ```bat
-certutil -hashfile AuctionViewer-v136-win-x64.exe SHA256
+certutil -hashfile AuctionViewer-v138-win-x64.exe SHA256
 ```
 
-- 只做离线自检可运行 `AuctionViewer-v136-win-x64.exe --check`。
+- 只做离线自检可运行 `AuctionViewer-v138-win-x64.exe --check`。
 - 卸载时关闭小窗，删除 EXE 和 `%LOCALAPPDATA%\AuctionViewerReleases` 下对应的版本目录。设置、历史记录和学习数据按[隐私说明](PRIVACY.md)另行处理。
 - 第三方依赖和许可见[构建说明](packaging/README.md)。
 
@@ -121,7 +123,7 @@ python -m venv .venv
 <details>
 <summary>可选的本地图鉴导入</summary>
 
-仅使用自己有权使用的输入。可在首次安装前放入同版本的专用资源 ZIP，或兼容的图鉴 ZIP。安装程序按顺序检查 AuctionViewer-v136-Resources-PRIVATE.zip、AuctionViewer-v136-Windows-PRIVATE.zip、auction-catalog.json、zzz-auction-main.zip，否则直接使用模型内的数值字段。安装器不会执行 ZIP 内脚本。完成安装后优先复用已校验的资源。
+仅使用自己有权使用的输入。可在首次安装前放入同版本的专用资源 ZIP，或兼容的图鉴 ZIP。安装程序按顺序检查 AuctionViewer-v138-Resources-PRIVATE.zip、AuctionViewer-v138-Windows-PRIVATE.zip、auction-catalog.json、zzz-auction-main.zip，否则直接使用模型内的数值字段。安装器不会执行 ZIP 内脚本。完成安装后优先复用已校验的资源。
 
 图鉴 ZIP 只应含一份 auction-catalog.json，图标放在该文件旁的 items/ 或 android/app/src/main/assets/img/items/，按图鉴顺序命名为 0.webp 到 354.webp。模型核对 355 件物品的品质、品类、尺寸和价格的顺序。不会保留图鉴原文、描述或外部链接。带图标时本机生成四组匹配特征，该路径未验证真实图标准确率。详见[来源及使用范围](RIGHTS.md)。
 

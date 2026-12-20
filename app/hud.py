@@ -311,9 +311,6 @@ class Paint:
         elif name=='play':p(-3,-5,5,0,-3,5)
         elif name=='details':
             for i,h in enumerate([0,-5,-2]):self.rect(x-5+4*i,y+h,x-2.5+4*i,y+5,c,.6)
-        elif name=='reset':
-            self.d.ellipse(box(x-4.5,y-4.5,x+4.5,y+4.5),outline=c,width=3)
-            l(-6,0,-3,0);l(3,0,6,0);l(0,-6,0,-3);l(0,3,0,6)
         elif name=='prefs':
             for i,j in ((-3,-2),(3,2)):
                 l(-5,i,5,i);self.dot(x+j,y+i,2.2,c)
@@ -392,7 +389,7 @@ class HUD(Paint):
         col=BLACK if hot or active else WHITE
         if icon:self.icon(x+12 if label else x+w/2,mid,icon,col)
         if label:self.txt(x+w/2+(6.5 if icon else 0),mid,label,12.5,col,'bold',w-(23 if icon else 8),'c',True)
-    def header(self,x,paused=False,fixed=False,updating=False,settings=False):
+    def header(self,x,paused=False,updating=False,settings=False):
         self.logo(21,19)
         self.txt(40,18.5,x.get('venue') or '待确认',15,WHITE,'bold',47,'l',True,.5)
         self.rect(90,12,91,26,'#59595d')
@@ -401,14 +398,20 @@ class HUD(Paint):
         if x.get('round'):self.txt(179,19,str(x['round']),18,WHITE,'num',18,'c',False,.5)
         else:self.icon(179,19,'details',YELLOW)
         scene=dict(bid='终拍',buy='选购',lot='线索竞拍',pub='公示',settle='结算').get(x.get('phase'),'待机')
-        self.txt(200,18.5,scene,15,YELLOW,'bold',59,'l',True,.5)
+        self.txt(198,18.5,scene,14,YELLOW,'bold',56,'l',True,.5)
         trace=(x.get('journal') or {}).get('grid') or {}
         flag='统计模型' if LOCAL else '日志异常' if (x.get('journal') or {}).get('ok') is False else '格盘缺帧' if trace.get('error') or trace.get('dropped') else '局后更新' if updating else (f"#{x['match']:02d}" if type(x.get('match'))==int else VERSION)
         if x.get('secondsLeft') is not None and flag[0] in '#v':
             flag=str(x['secondsLeft'])+'s'
-        self.txt(299,19,flag,12,ASH if flag[0] in '#v' else YELLOW,'bold',39,'r')
-        for a,w,cmd,label,icon in [(316,57,'reset','归位' if fixed else '自动','reset'),(375,56,'expand','收起' if self.h>132 else '展开','fold' if self.h>132 else 'expand'),(433,56,'details','详情','details'),(491,56,'pause','继续' if paused else '暂停','play' if paused else 'pause'),(549,48,'prefs','设置',''),(599,27,'exit','','exit')]:
-            self.button(a,6,w,cmd,label,icon,active=(cmd=='pause' and paused or cmd=='prefs' and settings),alert=cmd=='exit')
+        self.txt(303,19,flag,11 if len(flag)>=4 else 12,ASH if flag[0] in '#v' else YELLOW,'bold',45,'r')
+        # Keep button positions stable when refresh is unavailable between rounds.
+        can_refresh=x.get('match') and not (paused or settings or x.get('mode')=='done' or x.get('phase')=='settle')
+        controls=[('expand','收起' if self.h>132 else '展开'),('refresh','刷新'),
+                  ('details','详情'),('pause','继续' if paused else '暂停'),('prefs','设置')]
+        for i,(cmd,label) in enumerate(controls):
+            if cmd=='refresh' and not can_refresh:continue
+            self.button(318+56*i,6,50,cmd,label,active=(cmd=='pause' and paused or cmd=='prefs' and settings))
+        self.button(598,6,28,'exit','','exit',alert=True)
     def standby(self,title,paused):
         self.logo(21,19)
         self.txt(40,19,title,13,YELLOW if paused else WHITE,'bold',123,'l',True)
@@ -1028,13 +1031,13 @@ def secondary(x):
         sub=x['subsetNote']
     return sub
 
-def paint(x,scale=1,expanded=False,paused=False,fixed=False,updating=False,hot=None,over=None,settings=None,compact=None):
+def paint(x,scale=1,expanded=False,paused=False,updating=False,hot=None,over=None,settings=None,compact=None):
     x=display_fields(chart_view(x))
     ui=HUD(compact is not None,expanded,over)
     if compact is not None:
         ui.standby(compact,paused)
     else:
-        ui.header(x,paused,fixed,updating,settings is not None)
+        ui.header(x,paused,updating,settings is not None)
         sub=secondary(x)
         ui.action(x,sub)
         ui.graph(x,hot)

@@ -76,6 +76,35 @@ class Reader:
     self.reset()
  def reset(self):
     if self.stream:self.stream.reset()
+    self._clear_grid()
+    self.refresh_pending=False
+    self.venue=None;self.venue_loader=None;self.venue_vote=None
+    self.rules=PUBLIC;self.bank=Bank()
+    self.audit={};self.receipt=None;self.endStart=None
+    self.receipt_tracker=FinalValue();self.net_patch=None;self.leave_at=None;self.animated=False
+    self.countup_value=None;self.countup_change=None
+    self.inventory=Inventory();self.collection=Collection();self.initiator=None;self.last_initiator=None
+    self.rush_frames=[];self.rush_awards=[]
+    self.lot=Lot()
+    self.paid_seen=False;self.user_zero=False;self.bid_fee=None;self.fee_floor=0;self.previous_fee=None
+    self.gift_vote=None;self.gift_locked=None
+    self.last_verified=None
+    self.received={};self.public_key=None;self.book=Receipts();self.reset_vote=None
+    self.remielle=None
+    self.rivals=[None]*3;self.faces_prev=None
+    self.opening_at=None
+    self.final_seen=False
+    self.history=history_panel.History()
+    self.bias=(0,0.);self.room_values=();self.opponents=None
+    self.role='auto';self.manual=None
+    self.rush_vote=None;self.rush_confirmed=None
+    self.rates=Continuation().before('');self.sync_reach()
+    self.memo={};self.hero=None
+    self.pending={};self.facts={}
+    self.room=False;self.started=False;self.done=False;self.lastRound=0;self.phase=None;self.endVotes=0;self.spent=None
+
+ def _clear_grid(self):
+    self.stable_tiles=[]
     self.box=None
     self.menu_advice=MenuAdvice()
     self.menu_clock=None
@@ -88,42 +117,44 @@ class Reader:
     self.support.cancel()
     self.preview_cache=None;self.previous_quote=None;self.support.previous=None
     self.price_axis=PriceAxis()
-    self.venue=None;self.venue_loader=None;self.venue_vote=None
-    self.rules=PUBLIC;self.bank=Bank()
     self.grid_backend=None
     self.grid_input=None
-    self.audit={};self.receipt=None;self.endStart=None
-    self.receipt_tracker=FinalValue();self.net_patch=None;self.leave_at=None;self.animated=False
-    self.countup_value=None;self.countup_change=None
     self.frames=Frames();self.board_state=BoardState()
     self.pictures=PictureReview();self.board_request=None
-    self.identity=Identity();self.inventory=Inventory();self.collection=Collection();self.initiator=None;self.last_initiator=None;self.stable_tiles=[]
-    self.rush_frames=[];self.rush_awards=[];self.rush_cache=None
-    self.lot=Lot();self.recheck=None
-    self.paid_seen=False;self.user_zero=False;self.bid_fee=None;self.fee_floor=0;self.previous_fee=None
-    self.gift_vote=None;self.gift_locked=None
-    self.pub=None;self.view=None;self.last_full=None;self.last_verified=None
-    self.received={};self.public_key=None;self.book=Receipts();self.reset_vote=None;self.category_votes=None
-    self.rush_key=None;self.rush_result=None;self.button=None;self.remielle=None
-    self.rivals=[None]*3;self.faces_prev=None
+    self.identity=Identity()
+    self.rush_cache=None
+    self.recheck=None
+    self.pub=None;self.view=None;self.last_full=None
+    self.category_votes=None
+    self.rush_key=None;self.rush_result=None;self.button=None
     self.top_pending=None;self.top_mark=None
     self.disclosures=SkillReveals()
     self.generic=StableObjects();self.clue=None;self.phase_base=[];self.epoch=None
-    self.opening_at=None
-    self.final_seen=False;self.final_grid=None;self.final_snapshot=None
+    self.final_grid=None;self.final_snapshot=None
     self.final_evidence=None;self.final_observations={}
     self.cover_cache=None
     self.feedback=Feedback()
-    self.history=history_panel.History()
-
     self.failed_evidence=None;self.key=None;self.last_ref=None;self.ref=None;self.current=[];self.issue=None
-    self.bias=(0,0.);self.room_values=();self.opponents=None
     self.grid_disputed=False
-    self.skill=Progressive();self.guard=self.board_state.guard;self.role='auto';self.manual=None
-    self.rush_vote=None;self.rush_confirmed=None
-    self.rates=Continuation().before('');self.sync_reach()
-    self.memo={};self.hero=None;self.lastkey=None;self.n=0;self.pending={};self.facts={};self.lastBoard=None
-    self.p=None;self.tiles=[];self.room=False;self.started=False;self.done=False;self.lastRound=0;self.phase=None;self.endVotes=0;self.spent=None
+    self.skill=Progressive();self.guard=self.board_state.guard
+    self.lastkey=None;self.n=0
+    self.lastBoard=None
+    self.p=None;self.tiles=[]
+
+ def refresh_grid(self):
+    # Keep the match, payments, receipts and bidding history. Cancel work
+    # before rebuilding even if the next observation has the same key.
+    if self.stream:self.stream.invalidate()
+    self._clear_grid()
+    self.disclosures.listed.update(self.history.skills)
+    self.refresh_pending=True
+    self.pending={k:v for k,v in self.pending.items() if k[0]!='derived'}
+    # A highest grade inferred from a footprint is not a numeric receipt.
+    if self.received.get(8001,(None,))[0]=='derived' and not any(
+            e.get('id')==8001 and 'amount' in e for e in self.book.entries.values()):
+        self.received.pop(8001)
+        self.facts.pop(8001,None)
+
  def check_venue(self,source,number):
     """Bind once per round log. An inconsistent room is never relabelled."""
     if self.collection.conflict:return out('stop','场次冲突','本局只记录')
@@ -262,6 +293,10 @@ class Reader:
         cache=self.final_grid is not None,spent=self.audit.get('spent'),
         offers=[{k:t[k] for k in ('given','source','id') if k in t} for t in self.audit.get('offers',[])],
         book=list(self.book.entries),facts=dict(self.facts))
+    if self.refresh_pending:
+        self.grid_input['refresh']=True
+        self.audit['grid_refresh']=True
+        self.refresh_pending=False
     cpu=thread_time()
     self._prepare_grid(im,r,detected,ref,now)
     self.recognition_cpu=getattr(self,'recognition_cpu',0.)+thread_time()-cpu
