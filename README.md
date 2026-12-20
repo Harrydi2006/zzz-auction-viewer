@@ -1,5 +1,7 @@
 # 拍卖大亨实时看屏助手 · v136
 
+自研代码采用 [MIT + NO CLAUDE（MITNC-1.0）](LICENSE)，排除 Anthropic 等指定主体。模型、数据和第三方组件另见[授权范围](RIGHTS.md#代码许可范围)。
+
 玩《绝区零》拍卖大亨时，在小窗里看**哪张线索值得买、箱子大概值多少、竞价到哪儿该停**。支持大众场、新贵场和富豪场。助手只读取游戏窗口画面，所有操作都由你在游戏里完成。
 
 **[下载 Windows 10 / 11 x64 离线版](https://github.com/LH0310/zzz-auction-viewer/releases/download/v136/AuctionViewer-v136-win-x64.exe)** · [发布页](https://github.com/LH0310/zzz-auction-viewer/releases/tag/v136) · [校验文件](https://github.com/LH0310/zzz-auction-viewer/releases/download/v136/SHA256SUMS)

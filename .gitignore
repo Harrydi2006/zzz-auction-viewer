@@ -177,3 +177,4 @@ runtime/
 !/test_history_panel.py
 !/app/valuation/group_search.py
 !/app/valuation/integer_groups.py
+!/LICENSE

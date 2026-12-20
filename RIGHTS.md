@@ -12,7 +12,13 @@
 
 默认版资源见 trained.sha256。原版 23 项资源见 assets.sha256。默认版保留其中的模型与加速模块，完整本地候选包还包括旧模板和数据。原生 CPU 和 CUDA 的对应源码位于 rust 与 cuda。离线 EXE 包含解释器与依赖，见[随附声明](packaging/README.md)。源码版由安装器从包索引安装。依赖许可可查 [NumPy](https://pypi.org/project/numpy/)、[OpenCV](https://pypi.org/project/opencv-python/)、[RapidOCR](https://pypi.org/project/rapidocr-onnxruntime/)、[ONNX Runtime](https://pypi.org/project/onnxruntime/)、[Windows Capture](https://pypi.org/project/windows-capture/) 和 [Pillow](https://pypi.org/project/pillow/)。若改为捆绑依赖，需另核查轮子、OCR 模型、传递依赖和随附声明。
 
-本仓库未为自有代码授予开源许可。各方原有权利保留。公开前还需确定代码授权、重新审核依赖和素材清单，并使用无个人身份信息的提交历史和发布账号。
+## 代码许可范围
+
+本仓库中 LH0310 有权授权的自研程序代码及其对应的编译产物采用 [MIT + NO CLAUDE License（MITNC-1.0）](LICENSE)，包括 v136 发布包中的相应代码。许可标识为 `LicenseRef-MITNC-1.0`。文本取自[上游模板](https://github.com/the-shop/mitnc)，仅替换版权署名。
+
+除第 2 条列出的排除主体外，使用者可以依许可修改、商用和分发代码。分发时请附上完整 LICENSE，衍生作品须保留第 2 条的限制。独立用户为自身、与 Anthropic 无关的目的选择工具时，适用第 2(c) 条。具体条件以英文许可原文为准。
+
+这项授权不涵盖随包提供的模型权重、统计先验、游戏素材、图鉴数据或第三方组件。第三方组件沿用各自许可。未明确授权的内容不因与代码一同发布而获得额外授权。
 
 ## 同类工具的处理方式
 
