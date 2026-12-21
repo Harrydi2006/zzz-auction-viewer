@@ -855,6 +855,7 @@ class Reader:
     x['rush']=z
     if z['take']:
         x.pop('slot',None)
+        x.pop('buyOptions',None)
         x.update(mode='go',title='可考虑抢拍 · '+coins(fee),
                  reason='模拟净增 '+coins(z['delta'])+' · 先不加购线索')
  def read(self,im):

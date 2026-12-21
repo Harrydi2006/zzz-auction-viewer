@@ -266,9 +266,12 @@ class MenuAdvice:
     def __init__(self):
         self.key=None
         self.start=None
+        self.pair=None
         self.candidate=None
 
     def apply(self, view, evidence, now):
+        view.pop("buyOptions",None)
+        previous,self.pair=self.pair,None
         cards=[c for c in view.get("cards") or () if not c.get("dominated")]
         if any(c.get("priceLabel") == "样本不足" for c in cards):
             self.candidate=None
@@ -339,6 +342,28 @@ class MenuAdvice:
                 view["clueConsensus"].update(clear=False,confirming=True)
         else:
             self.candidate=None
+        options=()
+        comparable=False
+        if view["phase"]=="buy" and tied and not final:
+            # Only recommend the two highest net gains. Require both lower
+            # bounds above cost and independent new samples for BOTH slots.
+            top=sorted(cards,key=lambda c:(-c["gain"],c["slot"]))[:2]
+            # Wide uncertainty alone does not make a much lower gain a
+            # substitute. Bound the spread by 15% of the leading net gain.
+            comparable=(all(c["slot"] in close for c in top)
+                        and 100*top[1]["gain"]>=85*best["gain"])
+            if comparable:
+                top.sort(key=lambda c:c["slot"])
+                slots=tuple(c["slot"] for c in top)
+                token=(key,evidence,slots,tuple(c["fee"] for c in cards))
+                counts=tuple(c["samples"] for c in top)
+                if previous and previous[0]==token and all(n>=m for n,m in zip(counts,previous[2])):
+                    first=previous[1]
+                else:
+                    first=counts
+                self.pair=token,first,counts
+                if min(counts)>=6 and all(n>m for n,m in zip(counts,first)):
+                    options=slots
         for field in ("slot","lotOffer","lotLimit"):
             view.pop(field,None)
         if seconds==0 or (seconds is None and self.tick and self.tick[0]==0):
@@ -350,9 +375,15 @@ class MenuAdvice:
             view.update(mode="read",title="收益未定",lotUncertain=True,
                         reason=f"第 {best['slot']} 张暂估净增 {best['gain']:+,} 币",
                         tentativeSlot=best["slot"],tentativeNet=best["gain"])
+        elif options:
+            view.update(mode="go",buyOptions=list(options),
+                        title=f"第 {options[0]}、{options[1]} 张任选其一",
+                        reason="预计净增 "+" · ".join(f"{c['slot']}号 {c['gain']:,}" for c in top))
+        elif comparable:
+            view.update(mode="read",title="收益接近 · 复核中",reason="正在比较各张线索的净收益")
         elif (view["phase"]=="buy" and not final and enough and best["gain"]>0
               and (checking or tied or not certain)):
-            note="收益接近" if tied else "复核中" if checking else "收益未定"
+            note="复核中" if checking or tied else "收益未定"
             view.update(mode="read",title=f"第 {best['slot']} 张暂优",
                         reason=f"{note} · 暂估净增 {best['gain']:,} 币")
         elif tied and not final:

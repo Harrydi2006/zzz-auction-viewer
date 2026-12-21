@@ -70,6 +70,11 @@ class Tracker:
         if x.get('mode')!='go':return
         if (x.get('rush') or {}).get('take'):
             key=('rush',r)
+        elif phase=='buy' and x.get('buyOptions'):
+            valid={c.get('slot') for c in x.get('cards',()) if c.get('fee') and (c.get('gain') or 0)>0}
+            slots=set(x['buyOptions'])
+            if len(slots)!=2 or not slots<=valid or x.get('readOnly'):return
+            key=('buy',r)
         elif phase in ('buy','lot'):
             slot=x.get('slot')
             card=next((c for c in x.get('cards',[]) if c.get('slot')==slot),None)

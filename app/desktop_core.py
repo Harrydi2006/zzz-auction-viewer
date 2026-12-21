@@ -93,7 +93,7 @@ def guard_view(data,original,latest,age):
         return np.count_nonzero(delta.max(2)>65)>=5
     if data.get('currentPrice') and (age>.55 or (len(latest)>13 and len(original)>13 and changed(13))):
         return {k:v for k,v in data.items() if k not in ('currentPrice','currentCover','rivalJump')}
-    if len(latest)>12 and (data.get('slot') or data.get('lotPriority')
+    if len(latest)>12 and (data.get('slot') or data.get('lotPriority') or data.get('buyOptions')
                            or (data.get('rush') or {}).get('take')):
         from recognition.countdown import zero_digit
         if zero_digit(latest[12].max(2)):

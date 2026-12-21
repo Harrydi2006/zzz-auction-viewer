@@ -893,7 +893,7 @@ class HUD(Paint):
                 b='末尾 '+str(order['tail'])+' 格出现新 A 约 '+pct(order['probability'])+' · 参考此前 '+str(order['n'])+' 局'
         if cards:
             for j,c in enumerate(cards[:3]):
-                left=14+j*203;on=c['slot'] in (x.get('slot'),x.get('lotPriority'),x.get('lotPending'))
+                left=14+j*203;on=c['slot'] in (x.get('slot'),x.get('lotPriority'),x.get('lotPending')) or c['slot'] in x.get('buyOptions',())
                 self.rect(left,165,left+198,234,YELLOW if on else '#444448',7)
                 self.rect(left+1.5,166.5,left+196.5,232.5,('#383532','#1c1916') if on else ('#303033','#19191c'),6)
                 self.dot(left+15,179,9,YELLOW if on else '#101012')

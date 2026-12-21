@@ -96,7 +96,7 @@ def shapes():
     return np.array([a * 16 + b for _, _, a, b, _ in ITEMS] + [0])
 
 
-def outline(catalogue, post, k):
+def outline(catalogue, post, k, *, coarse_only=False):
     bank = post["source"]
     grade = GRADES[k-3001] if 3001 <= k <= 3005 else None
     mask = bank.q == GRADES.index(grade)+1 if grade else bank.v > 0
@@ -105,6 +105,8 @@ def outline(catalogue, post, k):
         cat = CARDS[k]["args"][1]
         mask = bank.c == cat
         x = catalogue.category_features(post, cat)[0]
+    if coarse_only:
+        return x, None
     # All geometry comes from placements that survived the actual board.
     # Joint outcomes distinguish oriented silhouettes and their positions.
     code = shapes()[bank.ids]
@@ -208,7 +210,11 @@ def future(catalogue, post, start, end, folds):
         else:
             if k in used and card["f"] != 5:
                 continue
-            coarse, _ = signals(catalogue, post, k)
+            if k == 1001 or card["f"] in (3,7):
+                values, _ = outline(catalogue, post, k, coarse_only=True)
+                coarse = bins(values, w, 12)
+            else:
+                coarse, _ = signals(catalogue, post, k)
         # Limit state growth. Refit from visible fields on other layouts below.
         # Compress only visible quantities. Never bin a fitted prediction
         # across folds: its training labels include other validation rows.
@@ -288,6 +294,7 @@ def single_path(catalogue, post, k, start, reach, target):
     gain = 0.
     parts = []
     info = {}
+    prepared = {}
     for end, prob in branches(start, reach):
         checkpoint()
         group, base, used = future(catalogue, post, start, end, folds)
@@ -299,7 +306,7 @@ def single_path(catalogue, post, k, start, reach, target):
             from .random_clues import evaluate
             op, count = card["args"][:2]
             delta, stats = evaluate(
-                post, op, count, group, utility, folds, ITEMS, end, family=card["f"],
+                post, op, count, group, utility, folds, ITEMS, end, family=card["f"], prepared=prepared,
                 free=min(end, 3) if post["closed"] and end > start else 0)
             if not info:
                 info.update(stats)

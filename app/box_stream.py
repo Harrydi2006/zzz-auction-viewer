@@ -1014,12 +1014,15 @@ class Stream:
             initargs=(self.epoch,self.plan,self.floor,self.boost,self.fast,self.gpu.shared if self.gpu else None,self.live_menu),
         )
         # On Windows the first submit pays for spawning and importing the
-        # worker. Warm at most two slots, never enqueue speculative solves.
+        # worker. On larger machines prepare the three initial menu jobs
+        # and a price-only slot, without submitting any speculative solve.
         if os.name == "nt" and self.adaptive and not self.request and not self.stopping:
             from adaptive import memory
             mode, manual = self.adaptive.policy
-            if memory()[1] >= 3072:
-                for _ in range(min(2, self.workers, manual if mode == "custom" else self.workers)):
+            free = memory()[1]
+            if free >= 3072:
+                warm = 4 if free >= 6144 and self.workers >= 8 and mode != "smooth" else 2
+                for _ in range(min(warm, self.workers, manual if mode == "custom" else self.workers)):
                     pool.submit(os.getpid)
         pending = {}
         current = mix = None
@@ -1039,6 +1042,12 @@ class Stream:
         def submit(work, seed, budget):
             nonlocal pair_count, split_count
             if sig and menu and capacity > 1:
+                if (not pair and not pair_count and capacity>=4 and menu[0]==1
+                        and menu[-1]=="buy" and len(menu[1])>1):
+                    # Start independent full comparisons on the first free
+                    # workers. Keep the same three price-only jobs per six.
+                    pair.extend((menu,menu,menu,None,None,None))
+                    pair_count=3
                 if not pair:
                     # Measure the current evidence only. Keep alternating
                     # price-only slots so menu draws cannot block the HUD.
@@ -1187,6 +1196,11 @@ class Stream:
                             peer_hits += 1
                             replay.append(seed)
                 depth = target_depth() if sig else capacity if menu == "first" else min(capacity, 3)
+                # Empty opening facts have a cheap first pass. Avoid filling
+                # the spawn queue with speculative work retired at menu entry.
+                if (menu=="first" and not completed_count and not evidence.facts
+                        and evidence.closed=="C" and time.monotonic()-started<.65):
+                    depth=min(depth,3)
                 # Concurrent copies of the large one-cell price table
                 # compete for memory bandwidth before the first result.
                 # Race two full solves, then reopen on rejection or timeout.

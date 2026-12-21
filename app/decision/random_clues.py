@@ -277,25 +277,27 @@ def dense_codes(signal):
     return np.unique(signal, return_inverse=True)[1].reshape(signal.shape)
 
 
-def evaluate(post, op, draw, future, utility, folds, items, stage=4, *, family=2, free=0):
+def evaluate(post, op, draw, future, utility, folds, items, stage=4, *, family=2, free=0, prepared=None):
     # Uniform among all ties, not a single simulated draw per box.
     # Random cards are modelled as sampling only targets missing a field. A reveal
     # that does not actually appear on screen is never recorded as absence.
     cache = post.setdefault("_reveal", {})
     bank = post["source"]
-    live = candidates(post, family, op)
     w = post["w"]
-    n = live.sum(1)
-    at = post.get("at")
-    pos = np.zeros_like(bank.q)
-    if at is not None:
-        pos = np.where(np.isin(at, post.get("visible_positions", [])), at.astype(int) + 1, 0)
-    shape = np.array([t[2] * 16 + t[3] for t in items] + [0])[bank.ids]
-
-    # Different cards can disclose the same field on the same eligible
-    # objects. Reuse all policy reductions, but only for an exact population
-    # match. A shape-only receipt can leave a different set than a full one.
-    population = (live.shape, np.packbits(live).tobytes())
+    # One single_path call owns this scratch space. Only the continuation
+    # label and payoff change between its possible auction endings.
+    if prepared is None:
+        prepared = {}
+    if not prepared:
+        live = candidates(post, family, op)
+        at = post.get("at")
+        pos = np.zeros_like(bank.q)
+        if at is not None:
+            pos = np.where(np.isin(at, post.get("visible_positions", [])), at.astype(int) + 1, 0)
+        n = live.sum(1)
+        population = (live.shape, np.packbits(live).tobytes())
+        prepared["pool"] = live, pos, n, population
+    live, pos, n, population = prepared["pool"]
     branches = future.tobytes()
     def field(code):
         key = (
@@ -310,11 +312,13 @@ def evaluate(post, op, draw, future, utility, folds, items, stage=4, *, family=2
         if key not in cache:
             fields = FIELDS[code]
             if code == 4:
-                signal = pos * (len(items) + 1) + bank.ids
+                signal = None if "identity" in prepared else pos * (len(items) + 1) + bank.ids
             else:
                 signal = pos
                 if "s" in fields:
-                    signal = signal * 256 + shape
+                    if "shape" not in prepared:
+                        prepared["shape"] = np.array([t[2]*16+t[3] for t in items]+[0])[bank.ids]
+                    signal = signal * 256 + prepared["shape"]
                 if "q" in fields:
                     signal = signal * 8 + bank.q
                 if "c" in fields:
@@ -326,8 +330,14 @@ def evaluate(post, op, draw, future, utility, folds, items, stage=4, *, family=2
                 signal = np.where(bank.q <= free, -2 - residual, signal)
             if post.get("_ceiling_payoffs") and draw > 1:
                 # Score the complete hand together, including oriented shapes.
-                ids = dense_codes(signal)
-                gain, before, after = joint_categories(post, live, pos, draw, future, utility, folds, signal=ids)
+                # Only the full identity signal is invariant to future free grades.
+                ids = prepared.get("identity") if code == 4 else None
+                if ids is None:
+                    ids = dense_codes(signal)
+                    if code == 4:
+                        prepared["identity"] = ids
+                gain, before, after = joint_categories(post, live, pos, draw, future, utility, folds,
+                                                       signal=ids, prepared=prepared)
                 cache[key] = np.full(draw, gain), before, after
             else:
                 cache[key] = score(post, signal, future, utility, folds, live, single=draw == 1)
@@ -389,7 +399,7 @@ def evaluate(post, op, draw, future, utility, folds, items, stage=4, *, family=2
     return float(gain), info
 
 
-def joint_categories(post, live, pos, draw, future, utility, folds, *,signal=None):
+def joint_categories(post, live, pos, draw, future, utility, folds, *,signal=None, prepared=None):
     """Score a policy observing the entire random subset, without replacement.
 
     Fit the marginal effect of each visible (location, category) on the
@@ -398,21 +408,24 @@ def joint_categories(post, live, pos, draw, future, utility, folds, *,signal=Non
     approximation, not perfect information about the identities.
     """
     w, v, bank = post["w"], post["v"], post["source"]
-    rows, cols = np.where(live & (w > 0)[:, None])
+    if prepared is None:
+        prepared = {}
+    if "active" not in prepared:
+        prepared["active"] = np.where(live & (w > 0)[:, None])
+    rows, cols = prepared["active"]
     if not len(rows):
         return 0.0, 0, 0
-    count = live.sum(1)
+    count = prepared["pool"][2] if "pool" in prepared else live.sum(1)
     col = np.arange(len(w))[:, None, None]
     # Future branches change the payoff but not the random hand. Limit
     # retention to one exact population per posterior, including draw seed.
-    token = (post.get("_drawSeed", 13009), bool(post.get("_paired")),
-             draw, live.shape, np.packbits(live).tobytes())
+    population = prepared["pool"][3] if "pool" in prepared else (live.shape, np.packbits(live).tobytes())
+    permutation = post.get("_drawSeed", 13009), bool(post.get("_paired")), population
+    token = permutation, draw
     saved = post.get("_hand_indices")
     if saved is not None and saved[0] == token:
-        _, ix, repeats, k = saved
+        _, ix, repeats, k, _ = saved
     else:
-        rng = np.random.default_rng(post.get("_drawSeed",13009))
-        order = np.where(live, rng.random(live.shape), 2.0)
         k = min(int(count.max()), draw)
         # Several uniformly distributed, negatively correlated subsets per box.
         # Spread their starts around a random permutation so rare items aren't
@@ -423,16 +436,27 @@ def joint_categories(post, live, pos, draw, future, utility, folds, *,signal=Non
         # Two independent balanced covers avoid evaluating every hand
         # against the very same neighbours on a single random circle.
         repeats = 2*max(4,(int(count.max())+k-1)//k) if post.get("_paired") else 8
-        offsets = count[:, None, None] * np.arange(repeats)[None, :, None] // repeats
-        rank = (offsets + np.arange(k)) % np.maximum(1, count[:, None, None])
-        if post.get("_paired"):
-            first=order.argsort(axis=1)[col, rank[:,::2]]
-            second=np.where(live,rng.random(live.shape),2.).argsort(axis=1)[col, rank[:,1::2]]
-            ix=np.concatenate([first,second],axis=1)
+        # All boxes with the same population size use the same offsets.
+        # Keep independent permutations and both covers for every box.
+        sizes = np.arange(int(count.max()) + 1)[:, None, None]
+        offsets = sizes * np.arange(repeats)[None, :, None] // repeats
+        ranks = (offsets + np.arange(k)) % np.maximum(1, sizes)
+        index_type = np.min_scalar_type(live.shape[1]-1)
+        rank = ranks.astype(index_type)[count]
+        # A different hand size changes only the ranks, not the random
+        # permutations. Keep the combined per-posterior cache bounded.
+        if saved is not None and saved[0][0] == permutation:
+            orders = saved[4]
         else:
-            ix = order.argsort(axis=1)[col, rank]
-        if ix.nbytes <= 8 * 1024 * 1024:
-            post["_hand_indices"] = token, ix, repeats, k
+            rng = np.random.default_rng(permutation[0])
+            orders = tuple(np.where(live, rng.random(live.shape), 2.).argsort(axis=1).astype(index_type)
+                           for _ in range(2 if permutation[1] else 1))
+        if permutation[1]:
+            ix = np.concatenate((orders[0][col, rank[:,::2]], orders[1][col, rank[:,1::2]]), axis=1)
+        else:
+            ix = orders[0][col, rank]
+        if ix.nbytes + sum(a.nbytes for a in orders) <= 8 * 1024 * 1024:
+            post["_hand_indices"] = token, ix, repeats, k, orders
     if signal is None:
         signal = pos * 8 + bank.c
     width = int(signal.max()) + 1

@@ -173,6 +173,7 @@ runtime/
 !/test_candidate_tilt.py
 !/test_clue_review.py
 !/test_picture_review.py
+!/test_opening_menu.py
 !/trained/cells.npz
 !/trained/edges.npz
 !/trained/vectors.npz
