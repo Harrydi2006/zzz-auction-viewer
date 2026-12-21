@@ -1013,6 +1013,14 @@ class Stream:
             initializer=init_worker,
             initargs=(self.epoch,self.plan,self.floor,self.boost,self.fast,self.gpu.shared if self.gpu else None,self.live_menu),
         )
+        # On Windows the first submit pays for spawning and importing the
+        # worker. Warm at most two slots, never enqueue speculative solves.
+        if os.name == "nt" and self.adaptive and not self.request and not self.stopping:
+            from adaptive import memory
+            mode, manual = self.adaptive.policy
+            if memory()[1] >= 3072:
+                for _ in range(min(2, self.workers, manual if mode == "custom" else self.workers)):
+                    pool.submit(os.getpid)
         pending = {}
         current = mix = None
         prior = route = None

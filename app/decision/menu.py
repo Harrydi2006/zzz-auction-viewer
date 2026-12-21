@@ -266,12 +266,15 @@ class MenuAdvice:
     def __init__(self):
         self.key=None
         self.start=None
+        self.candidate=None
 
     def apply(self, view, evidence, now):
         cards=[c for c in view.get("cards") or () if not c.get("dominated")]
         if any(c.get("priceLabel") == "样本不足" for c in cards):
+            self.candidate=None
             return partial_prices(view)
         if not cards or view.get("partial") or any(c.get("gain") is None for c in cards):
+            self.candidate=None
             return view
         key=(view["phase"],view.get("round"),tuple(c["name"] for c in cards))
         if key!=self.key:
@@ -321,6 +324,21 @@ class MenuAdvice:
         view["clueConsensus"]=dict(n=best["samples"],late=final,clear=(certain and not tied) or passed,
                                    close=close if tied else [],
                                    fallback=seconds is None)
+        # A transient confidence crossing must not trigger a purchase cue.
+        # Count distinct growing batches, never repeated display frames.
+        checking=False
+        if view["phase"]=="buy" and certain and not tied and not final and seconds!=0:
+            identity=(key,evidence,tuple(c["fee"] for c in cards),best["slot"])
+            n=best["samples"]
+            prior=self.candidate
+            if not prior or prior[0]!=identity or n<prior[1]:
+                self.candidate=identity,n
+            exact=all(c["estimateRange"][0]==c["estimateRange"][1] for c in cards)
+            checking=not exact and not best.get("valueStable") and (n<6 or n==self.candidate[1])
+            if checking:
+                view["clueConsensus"].update(clear=False,confirming=True)
+        else:
+            self.candidate=None
         for field in ("slot","lotOffer","lotLimit"):
             view.pop(field,None)
         if seconds==0 or (seconds is None and self.tick and self.tick[0]==0):
@@ -332,6 +350,11 @@ class MenuAdvice:
             view.update(mode="read",title="收益未定",lotUncertain=True,
                         reason=f"第 {best['slot']} 张暂估净增 {best['gain']:+,} 币",
                         tentativeSlot=best["slot"],tentativeNet=best["gain"])
+        elif (view["phase"]=="buy" and not final and enough and best["gain"]>0
+              and (checking or tied or not certain)):
+            note="收益接近" if tied else "复核中" if checking else "收益未定"
+            view.update(mode="read",title=f"第 {best['slot']} 张暂优",
+                        reason=f"{note} · 暂估净增 {best['gain']:,} 币")
         elif tied and not final:
             names="、".join(map(str,close))
             view.update(mode="read",title=f"第 {names} 张收益接近",

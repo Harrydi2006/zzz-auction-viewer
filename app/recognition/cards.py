@@ -136,9 +136,16 @@ def observe(im, phase, hero, read, mark, facts, audit):
     price_slots = [i for i in range(count) if phase == "lot" or (phase == "buy" and not given_flags[i])]
     price_words = read(im, [box for i in price_slots for box in price_boxes(im, i)])
     prices = {i: price_words[2 * j : 2 * j + 2] for j, i in enumerate(price_slots)}
-    skill_word = read(im, [(28, 103, 130, 126)])[0] if not hero else ("", 0)
-    paid_word = read(im, [(596, 70, 751, 94)])[0]
-    bought = read(im, [(612, 401, 718, 421)])[0] if phase == "buy" and not any(given_flags) else ("", 0)
+    fields = [(596, 70, 751, 94)]
+    if not hero:
+        fields.append((28, 103, 130, 126))
+    check_buy = phase == "buy" and not any(given_flags)
+    if check_buy:
+        fields.append((612, 401, 718, 421))
+    words = read(im, fields)
+    paid_word = words[0]
+    skill_word = words[1] if not hero else ("", 0)
+    bought = words[-1] if check_buy else ("", 0)
     offers = []
     for i in range(count):
         top, lower, pr = tops[i], lowers.get(i, ("", 0)), prices.get(i, ("", 0))

@@ -39,6 +39,7 @@ from continuation import Continuation,describe
 from outcome import opener,Inventory
 from stock import Collection
 from item_fingerprint import Identity, PictureReview, locate
+from recognition.pictures import picture_count, outline_marks, picture_detail, largest_targets
 from recognition.countdown import Countdown
 from clue_feedback import Feedback, outline_detail
 from settlement import read_fields,FinalValue
@@ -107,6 +108,7 @@ class Reader:
  def _clear_grid(self):
     self.stable_tiles=[]
     self.box=None
+    self.bid_preview=None
     self.menu_advice=MenuAdvice()
     self.menu_clock=None
     self.last_menu=self.late_picture=self.late_grid=None
@@ -191,6 +193,7 @@ class Reader:
  def options(self,role,reach):
     if role in ('auto','general','miyabi') and self.role!=role:
         self.preview_cache=None;self.previous_quote=None;self.support.previous=None
+        self.bid_preview=None
         self.final_seen=False;self.final_grid=None;self.final_snapshot=None
         self.final_evidence=None;self.final_observations={}
         self.feedback=Feedback()
@@ -412,7 +415,7 @@ class Reader:
     pulse_key=(key,tuple(sorted(self.facts.items())),self.ref)
     reliable=bool(self.current and self.room and not self.grid_disputed
                   and (self.hero!=2 or self.skill.closed=='CBA'[:r]))
-    if ART and self.room and self.clue and (2001<=self.clue<=2006 or self.clue in (14002,15003,16001)):
+    if ART and self.room and picture_count(self.clue):
         self.pictures.capture((*epoch,self.clue),grid,now)
     if self.board_state.occlusion(grid,pulse_key,now,revealed=pulse and self.p is not None,
                                   reliable=reliable,audit=self.audit):
@@ -456,17 +459,15 @@ class Reader:
     # Keep a separate receipt record even after phase_base rolls over.
     receipt=(*epoch,self.clue)
     marks=[]
-    if (verified and self.room and self.clue and receipt in self.book.entries
-        and (2001<=self.clue<=2006 or self.clue in (14002,15003,16001))):
+    expected=picture_count(self.clue)
+    if verified and self.room and expected and receipt in self.book.entries:
         entry=self.book.entries[receipt]
-        before={locate(t) for t in self.phase_base if t.get('w') and t.get('q')}
-        fresh=[{f:t[f] for f in ('x','y','w','h','q')} for t in self.current
-               if t.get('w') and t.get('h') and t.get('q') and not t.get('region')
-               and not t.get('dashed') and locate(t) not in before]
-        if 0<len(fresh)<=CARDS[self.clue]['args'][1]:
-            marks=fresh
+        marks=outline_marks(self.phase_base,self.current,expected)
+        if marks and len(marks)>=len(entry.get('pictureMarks',())):
             entry['pictureMarks']=marks
             entry['count']=len(marks)
+        elif self.clue==15003 and not marks and not entry.get('pictureMarks'):
+            marks=largest_targets(self.current)
     if ART and verified and self.room and (marks or self.pictures.receipt):
         self.pictures.observe(self.identity,grid,now,self.current,receipt,marks,self.audit)
     items=self.reveal_info(self.current).get('reveal',{}).get('items',[]) if pulse and verified else ()
@@ -921,6 +922,7 @@ class Reader:
             view['uiBoard']=board_view(known)
             view['gridRetained']=True
     if self.phase=='bid':
+        self.preview_bid(view, time.monotonic())
         if self.audit.get("mean_pending") and not self.grid_disputed:
             self.add_preview(view)
         self.price_axis.project(view)
@@ -939,6 +941,23 @@ class Reader:
         if hint:view.update(hint,mode='read',informationOnly=True)
     self.price_axis.project(view)
     return view
+ def preview_bid(self,view,now):
+    # Never reuse a price, action or cap while the final board is disputed.
+    scope=(self.venue,self.lastRound,self.hero)
+    if (not self.room or not self.venue or self.collection.conflict or self.endVotes
+            or self.reset_vote or self.phase!='bid' or view.get('mode') in ('stop','done')):
+        self.bid_preview=None
+        return
+    if view.get('q') and not self.issue and not self.grid_disputed and not self.audit.get('unstable_grid'):
+        self.bid_preview=(scope,now,tuple(view['q']))
+    elif (self.bid_preview and self.bid_preview[0]==scope and 0<=now-self.bid_preview[1]<=5
+          and view.get('mode') in ('wait','read') and not view.get('q')
+          and (self.audit.get('unstable_grid') or self.audit.get('board_pending'))
+          and not view.get('catalogueSupport',{}).get('conflict')):
+        view.update(readOnly=True,previewValue=dict(label='上次终拍估值',values=list(self.bid_preview[2])))
+        for key in ('slot','cap','bid','risk','economics','rush','currentPrice','currentCover','rivalJump'):
+            view.pop(key,None)
+
  def add_preview(self,view):
     # Presentation only. Never feed a relaxed estimate into decisions or calibration.
     if (not self.room or not self.venue or self.bank.room!=self.venue
@@ -1070,6 +1089,9 @@ class Reader:
             elif not ART and 'p' in reveal_fields(k):
                 entry=self.book.entries.get(('pub',r,k),{})
                 view['reason']=outline_detail(entry)
+            elif picture_count(k) and self.book.entries.get(('pub',r,k),{}).get('pictureMarks'):
+                marks=self.book.entries['pub',r,k]['pictureMarks']
+                view['reason']=picture_detail(marks,picture_count(k),view.get('identified'))
             elif reveal and reveal['id']==k:
                 n=len(reveal['items']);target=reveal['expected']
                 categories=Counter(t['c'] for t in reveal['items'] if t.get('c'))
@@ -1526,10 +1548,7 @@ class Reader:
             if not ART and 'p' in reveal_fields(obtained):
                 detail=outline_detail(entry)
             elif pictures:
-                locked={locate(t) for t in info.get('identified',())}
-                named=sum(locate(t) in locked for t in pictures)
-                target=CARDS[obtained]['args'][1]
-                detail=f'轮廓 {len(pictures)}/{target} · 物品 {named}/{target}'
+                detail=picture_detail(pictures,picture_count(obtained),info.get('identified'))
             if obtained in self.facts:detail=fact_value(obtained,self.facts[obtained])+' · 已记录'
             return out('read',label,detail,**info)
         return out('read','本轮已选，不再购买','等待下一阶段。',**info)

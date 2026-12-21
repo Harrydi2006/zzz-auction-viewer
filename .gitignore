@@ -76,6 +76,7 @@
 !/app/recognition/lot.py
 !/app/recognition/numbers.py
 !/app/recognition/overlays.py
+!/app/recognition/pictures.py
 !/app/recognition/reveal_guard.py
 !/app/recognition/screen.py
 !/app/recognition/seats.py
@@ -170,6 +171,7 @@ runtime/
 !/test_rush_resume.py
 !/test_candidate_tilt.py
 !/test_clue_review.py
+!/test_picture_review.py
 !/trained/cells.npz
 !/trained/edges.npz
 !/trained/vectors.npz

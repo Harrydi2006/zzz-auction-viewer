@@ -87,6 +87,8 @@ class Analyzer:
         prev=0;handled=0
         try:
             decoder.enable_cuda()
+            from recognition.screen import warm_ocr
+            warm_ocr(self.rounds.reader.engine)
             while self.running:
                 self.feed.event.wait(.35);self.feed.event.clear()
                 epoch=self.epoch

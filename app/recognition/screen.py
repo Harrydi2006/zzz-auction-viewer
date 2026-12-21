@@ -22,6 +22,13 @@ def stage(im, matchers, receipt_titles):
     return "idle"
 
 
+def warm_ocr(engine):
+    # The analyzer owns the session. Initialize common recognition widths
+    # before accepting live frames, without seeding a single OCR cache entry.
+    for w,h,n in ((65,26,1),(211,21,3),(51,21,5)):
+        ocr(engine,[np.zeros((h,w,3),np.uint8) for _ in range(n)])
+
+
 def read_regions(im, boxes, phase, memo, engine, stats=None):
     # Compare against the last OCR input, not the last frame. Do not allow
     # a series of small deltas to hide a full digit change.
