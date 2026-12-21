@@ -34,7 +34,7 @@ from recognition.lot import Lot
 from recognition.numbers import money, number, reference
 from decision.final import ceiling, break_even
 from decision.menu import choose, information_hint, MenuAdvice, quote_ids
-from refine import Refinement
+from refine import Refinement, matching_stream, suspend_grid, resume_grid
 from continuation import Continuation,describe
 from outcome import opener,Inventory
 from stock import Collection
@@ -110,7 +110,7 @@ class Reader:
     self.menu_advice=MenuAdvice()
     self.menu_clock=None
     self.last_menu=self.late_picture=self.late_grid=None
-    self.transition_until=self.continuation_scope=None
+    self.transition_until=self.continuation_scope=self.suspended_grid=None
     self.grid_sample=None
     self.bid_proof=None
     self.view_key=None
@@ -446,7 +446,7 @@ class Reader:
             entry['count']=max(entry.get('count',0),votes.confirmed_count(self.current))
             entry['marks']=[dict(x=x,y=y,c=c) for (x,y),c in votes.locked.items()]
         if votes.confirmed_count(self.current)>=votes.expected:self.recheck=None
-    if scan.invalidate:self.p=None
+    if scan.invalidate:suspend_grid(self)
     if scan.discard_advice:
         self.view=None;self.pub=None;self.last_full=None;self.stable_tiles=[]
         self.rush_key=None;self.button=None
@@ -575,8 +575,10 @@ class Reader:
     if covered and not self.covered_bid():
         self.final_grid=None
         self.issue=self.issue or '表情面板遮挡，收起后自动补读'
-    if self.audit.get('picker_open') and self.issue:
-        # An unreadable picker frame must not invalidate the in-flight job.
+    if self.issue and (self.audit.get('picker_open') or
+            (not tiles and self.tiles and not self.grid_disputed and
+             (self.audit.get('unstable_grid') or self.audit.get('skill_transition')))):
+        # Unreadable frames are not evidence for removing previous objects.
         # No decision is returned until a clean frame checks the key again.
         return valuation_view(None,tiles,hero=self.hero,phase=self.phase,facts=self.facts,
             spent=self.spent,reference=self.ref,closed='',identified=[],
@@ -635,6 +637,7 @@ class Reader:
         self.p=self.box=None
         self.refiner.reset()
     if self.key!=key:
+        self.suspended_grid=None
         self.board_request=None
         self.failed_evidence=None;self.support.cancel()
         # Retire old CPU work before the synchronous first pass competes
@@ -644,7 +647,7 @@ class Reader:
         self.box=None
         self.pub=self.view=None
     elif self.p is None and not self.issue and not self.grid_disputed:
-        self.p=self.refiner.restore(key)
+        self.p=resume_grid(self,evidence) or self.refiner.restore(key)
         if self.p is not None:
             self.tiles=tiles
             self.audit['restored_estimate']=True
@@ -1210,6 +1213,14 @@ class Reader:
         return
     if self.key[2]!=canonical_facts(self.facts,self.tiles):return
     self.audit['transition']=True
+    if not self.current and self.tiles:
+        # A failed contour scan just before a rush wipes current, not the
+        # verified grid. Retire offers and keep sampling without showing advice.
+        self.audit['grid_suspended']=True
+        req=matching_stream(self)
+        if req and self.suspended_grid:
+            self.stream.request_work(self,req[3][1],req[1],None)
+        return wait('等待格盘恢复 · 暂不报价')
     if self.late_picture and self.hero!=2 and now-self.late_picture[-1]<=7:
         # The grid can remain visible behind the countdown. Only revisit
         # existing candidate outlines under repeated matching live pixels.
@@ -1479,6 +1490,8 @@ class Reader:
         return wait('等待首轮角色技能显示')
     info=self.update(im);info['round']=r
     if self.issue and not (phase=='buy' and self.issue==SPARSE):return out('wait','暂停建议',self.issue,**info)
+    if phase=='buy' and self.rush_vote and not self.rush_confirmed:
+        return out('wait','核对抢拍状态','正在确认是否本轮终拍',**info)
     if phase=='pub':
         k=offers[0]['id'] if offers[0].get('source')=='pub' else None
         return out('read','查看公共线索',txt(k) if k else '等待本轮公示翻牌',**info)

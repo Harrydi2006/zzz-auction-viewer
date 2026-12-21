@@ -480,3 +480,43 @@ class Refinement:
         self.job = threading.Thread(target=work, daemon=True, name="clue-refinement")
         self.job.start()
         return post
+
+
+def matching_stream(reader):
+    """An idle frame may suspend a menu, never assert a new empty board."""
+    stream = reader.stream
+    scope = (reader.venue, reader.hero, reader.lastRound, reader.key)
+    if (not stream or reader.continuation_scope != scope or not reader.key
+            or reader.collection.conflict or reader.grid_disputed
+            or reader.endVotes or reader.reset_vote or reader.done):
+        return None
+    req = stream.request
+    if req and req[1] and req[0] == (stream.match, reader.venue, reader.key):
+        return req
+
+
+def suspend_grid(reader):
+    """Keep a verified joint solve privately until the visible key is checked."""
+    if reader.grid_disputed:
+        reader.suspended_grid = None
+    elif reader.p and reader.tiles and not reader.current and matching_stream(reader):
+        reader.suspended_grid = (reader.stream.match, reader.continuation_scope, reader.p)
+    reader.p = reader.box = None
+
+
+def resume_grid(reader, evidence):
+    saved = reader.suspended_grid
+    reader.suspended_grid = None
+    if (not saved or not reader.current or reader.phase == "idle"
+            or reader.key != evidence.key or not matching_stream(reader)
+            or saved[:2] != (reader.stream.match, reader.continuation_scope)
+            or not reader.stream.safe(reader) or reader.audit.get("skill_transition")
+            or reader.audit.get("value_conflict") or reader.audit.get("disputed_rare")
+            or reader.audit.get("round",reader.lastRound) != reader.lastRound):
+        return None
+    reader.audit["grid_resumed"] = True
+    # Keep underlying draws. Never promote a prior menu action or quote.
+    post = saved[2].copy()
+    for field in ("_purchase", "_precision", "_quotes"):
+        post.pop(field, None)
+    return post

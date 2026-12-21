@@ -76,7 +76,70 @@ def compare_draws(rules):
         assert "_rushDelta" not in a[k][2]
 
 
+
+def test_grid_pause():
+    import time
+    from unittest.mock import patch
+    from box_stream import Stream
+    from reader import Reader
+    from refine import suspend_grid, resume_grid
+
+    r=Reader()
+    with patch("box_stream.threading.Thread.start"):
+        stream=r.stream=Stream(2)
+    r.room=r.started=True
+    r.lastRound=r.hero=2
+    r.phase="buy"
+    r.venue=r.bank.room
+    r.skill.closed="CB"
+    r.facts={8302:131250}
+    r.tiles=[dict(x=0,y=0,w=2,h=1,q="C"),dict(x=2,y=0,w=1,h=2,q="B")]
+    r.skill.confirmed=r.tiles
+    ev=Evidence.capture("CB",r.tiles,r.facts,(0,0.))
+    r.key=ev.key
+    r.continuation_scope=(r.venue,r.hero,r.lastRound,r.key)
+    r.transition_until=time.monotonic()+15
+    menu=(2,(8206,2306),(1.,.58,.7),8000,"buy")
+    post=dict(ess=100,layouts=50,solver="conditional",_purchase=(menu,{}),_quotes={})
+    stream.request_work(r,ev,signature(post),menu)
+    floor=stream.floor.value
+    stream.latest=(floor,dict(progress=dict(batches=46),_purchase=(menu,{})))
+    r.p=post
+    r.current=[]
+    r.issue="等待 C 级完整轮廓"
+    r.audit=dict(unstable_grid=r.issue)
+    suspend_grid(r)
+    assert not r.update(None).get("q") and r.key==ev.key
+    r.phase="idle"
+    r.issue=None
+    for _ in range(30):
+        r.audit={}
+        view=r.bridge(None,time.monotonic())
+        assert view["mode"]=="wait" and not view.get("q") and "slot" not in view
+        assert r.p is None and r.key==ev.key and stream.floor.value==floor
+    assert stream.request[2] is None and "_purchase" not in stream.latest[1]
+    assert stream.latest[1]["progress"]["batches"]==46
+    # A second failed scan must not clear the first suspended solve.
+    suspend_grid(r)
+    r.phase="buy"
+    r.current=r.tiles
+    r.audit=dict(round=2)
+    saved=r.suspended_grid
+    restored=resume_grid(r,ev)
+    assert restored["ess"]==100 and "_purchase" not in restored and "_quotes" not in restored
+    assert r.suspended_grid is None and "_purchase" in post
+    for other in [Evidence.capture("CB",r.tiles,{8206:1},(0,0.)),
+                  Evidence.capture("CB",r.tiles[:1],r.facts,(0,0.)),
+                  Evidence.capture("CB",r.tiles,r.facts,(0,0.),confirmed=False)]:
+        r.suspended_grid=saved
+        assert resume_grid(r,other) is None
+    r.suspended_grid=saved
+    stream.reset()
+    assert resume_grid(r,ev) is None
+
+
 if __name__=="__main__":
+    test_grid_pause()
     test_transition()
     test_same_draw()
     print("PASS rush carry, immediate policy, cross-fit counts and independent batch errors")
