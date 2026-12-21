@@ -10,4 +10,4 @@
 
 不要公开安装目录、日志、截图、数据库、环境文件、完整报错路径或资源包。反馈请用合成示例，附 Python 版本、系统版本、错误类型和复现步骤。敏感信息请使用私密渠道。Git 仅允许列明的源码和文档进入暂存，已有文件内新增的内容仍需人工审核。
 
-默认模型版、本机图标版、完整本地验证版分别使用 %LOCALAPPDATA% 下的 AuctionTrainedDefault、AuctionTrainedIcons、AuctionViewerStandalone。安装器不递归扫描磁盘，仅读取选择的文件或安装目录内的指定名称。生成的数据保存在安装目录的 app 下，local-assets.json 记录相对路径和散列值。图鉴原文、名称和图片不会由安装器另行归档。主动放入目录的输入文件仍会留在原处。不要提交或发布这些本机文件。用全新的 Git 导出制作候选包。
+默认模型版、本机图标版、完整本地验证版分别使用 %LOCALAPPDATA% 下的 AuctionTrainedDefault、AuctionTrainedIcons、AuctionViewerStandalone。安装器不递归扫描磁盘，仅读取选择的文件或安装目录内的指定名称。生成的数据保存在安装目录的 app 下，local-assets.json 记录相对路径和散列值。默认版随包提供藏品名称和数值特征。导入本地图鉴时不额外归档原文或图片。主动放入目录的输入文件仍会留在原处。不要提交或发布这些本机文件。用全新的 Git 导出制作候选包。

@@ -10,6 +10,8 @@
 | 场次统计 | [LLsetnow 对局数据](https://github.com/LLsetnow/ZZZ-Auction-Sim/tree/2621458e60dea962b81f56ac6e91e303cb6f4a81/data) 所在版本根目录和 data 目录未发现明确许可证。新贵和富豪场的原始联合行仅用于内部对照，默认版使用统计参数与分箱结果。 | 取得相应许可或以获授权数据重建，尤其注意逐行统计与对局的对应关系。 |
 | 画面和训练产物 | regions 含固定界面局部，vectors 含头像描述和品类模板，其他文件含图标匹配、识别权重和场次先验。 | 审核游戏和录像来源，分别确认模板、特征、权重和编译产物分发权限。不能仅凭转成数组判定有权公开。 |
 
+本地开发分支的默认安装新增 355 件藏品名称、两组图标匹配特征、S/Z 多角度特征和 Z 级补充姿态特征。对应文件为 names.json、fingerprints.npz、items23.npz、s_catalog.npz、z_catalog.npz、z_poses.npz，沿用研究版同名文件。未包含原图。名称与派生特征的再分发授权尚未确认，公开发布前须核查。
+
 默认版资源见 trained.sha256。原版 23 项资源见 assets.sha256。默认版保留其中的模型与加速模块，完整本地候选包还包括旧模板和数据。原生 CPU 和 CUDA 的对应源码位于 rust 与 cuda。离线 EXE 包含解释器与依赖，见[随附声明](packaging/README.md)。源码版由安装器从包索引安装。依赖许可可查 [NumPy](https://pypi.org/project/numpy/)、[OpenCV](https://pypi.org/project/opencv-python/)、[RapidOCR](https://pypi.org/project/rapidocr-onnxruntime/)、[ONNX Runtime](https://pypi.org/project/onnxruntime/)、[Windows Capture](https://pypi.org/project/windows-capture/) 和 [Pillow](https://pypi.org/project/pillow/)。若改为捆绑依赖，需另核查轮子、OCR 模型、传递依赖和随附声明。
 
 ## 代码许可范围

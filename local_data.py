@@ -46,15 +46,16 @@ def catalogue(path):
         if path is None
         else json.loads(path.read_text(encoding="utf-8-sig"))["items"]
     )
-    names = []
+    names = json.loads((TRAINED / "names.json").read_text(encoding="utf8"))
     items = []
-    for i, r in enumerate(rows):
+    for r in rows:
         if isinstance(r, list):
             items.append(r)
         else:
             h, w = map(int, re.split("[x×X]", r["size"]))
             items.append([r["rarityLabel"], r["category"], w, h, r["price"]])
-        names.append(f"物品{i + 1:03}")
+    if len(names) != len(items) or not all(isinstance(n, str) and n for n in names):
+        raise ValueError("藏品名称与图鉴不匹配")
     if hashlib.sha256(encode(items)).hexdigest() != SIGNATURE:
         raise ValueError("图鉴的品质、品类、宽高、价格或排列顺序与当前模型不符")
     return items, names
@@ -151,7 +152,7 @@ def build(path, root):
         "facts.json",
         dict(items=items, clues=cards, roles=roles, weights=[1] * len(items)),
     )
-    save("names.json", names)
+    (root / "app/names.json").write_bytes((TRAINED / "names.json").read_bytes())
     save("whole/lexicon.json", words)
     import shutil
 

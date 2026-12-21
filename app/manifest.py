@@ -3,8 +3,7 @@ import cv2 as cv,numpy as np
 from functools import lru_cache
 from item_fingerprint import ITEMS,NAMES,BG
 from grid_geometry import rect
-from pathlib import Path
-from profile_mode import ART
+from profile_mode import ART, ICON_DIR
 import time
 SHAPES=sorted(set(tuple(i[2:4]) for i in ITEMS))
 GRADES='CBASZ'
@@ -13,7 +12,7 @@ POOL={(g,w,h):np.array([i for i,(q,c,x,y,v) in enumerate(ITEMS) if (g,w,h)==(q,x
 from icon_vectors import feature
 @lru_cache(1)
 def refs():
-    with np.load(Path(__file__).parent/'models'/'items23.npz',allow_pickle=False) as f:
+    with np.load(ICON_DIR/'items23.npz',allow_pickle=False) as f:
         if f['names'].tolist()!=NAMES:raise ValueError('目录版本不匹配')
         return f['vec'].astype('f')
 def edge(p):

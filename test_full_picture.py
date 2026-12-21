@@ -99,7 +99,35 @@ def test_report():
     assert len(d.recent)==1
 
 
+def test_default_lock():
+    from profile_mode import ART, STORAGE, ICON_DIR
+    from item_fingerprint import ITEMS, NAMES, atlas, accept_score
+    from manifest import refs
+    from valuation.constraints import Slots
+
+    assert ART and STORAGE == "AuctionTrainedDefault" and ICON_DIR.name == "trained"
+    assert atlas().shape == (355,192) and refs().shape == (355,384)
+    j = NAMES.index("钢盾防弹衣")
+    assert ITEMS[j] == ["B","日用服饰",3,3,1350]
+    t = dict(x=1,y=0,q="B",w=3,h=3)
+    tracker = Identity()
+    im = np.zeros((480,852,3),np.uint8)
+    scores = atlas() @ atlas()[j]
+    with patch("item_fingerprint.similarities", return_value=scores):
+        for now in (1.,1.2):
+            tracker.read(im,[t],now)
+            assert not tracker.locked
+        tracker.read(im,[t],1.4)
+    priced, details = tracker.apply([t])
+    assert details[0]["name"] == NAMES[j] and details[0]["price"] == 1350
+    assert Slots(None,priced).pool(1,0,False) == (j,)
+    assert not tracker.apply([dict(t,c="战术装备")])[1]
+    assert not accept_score(t,(j,.98,.001))
+    assert not accept_score(dict(t,w=2),(j,.98,.2))
+
+
 if __name__=='__main__':
+    test_default_lock()
     test_picture()
     test_feedback()
     test_report()

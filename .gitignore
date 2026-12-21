@@ -183,3 +183,9 @@ runtime/
 !/AGENTS.md
 !/app/diagnostics.py
 !/test_full_picture.py
+!/trained/fingerprints.npz
+!/trained/items23.npz
+!/trained/s_catalog.npz
+!/trained/z_catalog.npz
+!/trained/z_poses.npz
+!/trained/names.json

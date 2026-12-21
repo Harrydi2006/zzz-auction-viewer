@@ -410,7 +410,7 @@ class Reader:
     pulse_key=(key,tuple(sorted(self.facts.items())),self.ref)
     reliable=bool(self.current and self.room and not self.grid_disputed
                   and (self.hero!=2 or self.skill.closed=='CBA'[:r]))
-    if ART and self.room and self.clue and 2001<=self.clue<=2006:
+    if ART and self.room and self.clue and (2001<=self.clue<=2006 or self.clue in (14002,15003,16001)):
         self.pictures.capture((*epoch,self.clue),grid,now)
     if self.board_state.occlusion(grid,pulse_key,now,revealed=pulse and self.p is not None,
                                   reliable=reliable,audit=self.audit):
@@ -455,7 +455,7 @@ class Reader:
     receipt=(*epoch,self.clue)
     marks=[]
     if (verified and self.room and self.clue and receipt in self.book.entries
-        and (2001<=self.clue<=2006 or (not ART and self.clue in (14002,15003,16001)))):
+        and (2001<=self.clue<=2006 or self.clue in (14002,15003,16001))):
         entry=self.book.entries[receipt]
         before={locate(t) for t in self.phase_base if t.get('w') and t.get('q')}
         fresh=[{f:t[f] for f in ('x','y','w','h','q')} for t in self.current
@@ -1471,7 +1471,8 @@ class Reader:
             if not ART and 'p' in reveal_fields(obtained):
                 detail=outline_detail(entry)
             elif pictures:
-                named=sum(locate(t) in self.identity.locked for t in pictures)
+                locked={locate(t) for t in info.get('identified',())}
+                named=sum(locate(t) in locked for t in pictures)
                 target=CARDS[obtained]['args'][1]
                 detail=f'轮廓 {len(pictures)}/{target} · 物品 {named}/{target}'
             if obtained in self.facts:detail=fact_value(obtained,self.facts[obtained])+' · 已记录'

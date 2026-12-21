@@ -85,6 +85,10 @@ class Setup(unittest.TestCase):
                 {f.relative_to(root).as_posix() for f in app.rglob("*") if f.is_file()},
                 setup.LOCAL,
             )
+            self.assertEqual(setup.digest((app/"names.json").read_bytes()), setup.TRAINED["trained/names.json"])
+            for model in ("names.json","models/items23.npz","models/fingerprints.npz",
+                          "models/s_catalog.npz","models/z_catalog.npz","models/z_poses.npz"):
+                self.assertEqual(setup.TRAINED["trained/"+Path(model).name], setup.FULL["app/"+model])
             seed = json.loads((app / "initial_stock.json").read_bytes())
             self.assertEqual(seed["games"], [])
             self.assertEqual(

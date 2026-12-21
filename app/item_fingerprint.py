@@ -1,7 +1,7 @@
 """Offline catalogue matching. Descriptors only, no display assets."""
 import cv2 as cv
 from pathlib import Path
-from profile_mode import LOCAL,ART
+from profile_mode import CUSTOM_ICONS, ICON_DIR, ART
 import numpy as np,json
 from functools import lru_cache
 P=Path(__file__).parent
@@ -10,7 +10,7 @@ ITEMS=json.loads((P/'facts.json').read_text(encoding='utf8'))['items']
 from icon_vectors import embedding,BG,catalog_features
 @lru_cache(1)
 def atlas():
-    with np.load(P/'models'/'fingerprints.npz',allow_pickle=False) as z:
+    with np.load(ICON_DIR/'fingerprints.npz',allow_pickle=False) as z:
         if z['index'].tolist()!=NAMES:raise ValueError('图鉴顺序异常')
         a=z['vectors'].astype('f')
     return a
@@ -124,7 +124,7 @@ def pose_features(tiles):
 
 @lru_cache(1)
 def pose_bank():
-    with np.load(P/'models'/'z_poses.npz',allow_pickle=False) as z:
+    with np.load(ICON_DIR/'z_poses.npz',allow_pickle=False) as z:
         ids=np.array([NAMES.index(name) for name in z['names']])
         return ids,z['first'].astype('f'),z['second'].astype('f')
 
@@ -137,7 +137,7 @@ def pose_shapes():
 
 @lru_cache(2)
 def catalog_bank(grade='Z'):
-    with np.load(P/'models'/('s_catalog.npz' if grade=='S' else 'z_catalog.npz'),allow_pickle=False) as z:
+    with np.load(ICON_DIR/('s_catalog.npz' if grade=='S' else 'z_catalog.npz'),allow_pickle=False) as z:
         ids=z['ids']
         if z['names'].tolist()!=[NAMES[i] for i in ids]:raise ValueError(grade+' 图鉴序号异常')
         if set(ids)!={i for i,row in enumerate(ITEMS) if row[0]==grade}:
@@ -206,7 +206,7 @@ def live_pose(im,t):
     if t['q']=='Z' and (w,h) not in pose_shapes():return
     tile=im[105+30*y:105+30*(y+h),118+30*x:118+30*(x+w)]
     if tile.shape!=(30*h,30*w,3):return
-    if LOCAL or t['q']=='S':return catalog_pose(tile,t)
+    if CUSTOM_ICONS or t['q']=='S':return catalog_pose(tile,t)
     ids,first,second=pose_bank()
     if (w,h) not in {tuple(ITEMS[i][2:4]) for i in ids}:return catalog_pose(tile,t)
     a,b=pose_features(tile[None])

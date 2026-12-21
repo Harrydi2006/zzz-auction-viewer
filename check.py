@@ -33,18 +33,26 @@ def check():
     assert decoder.net is not None and weights()["price"].size == 356
     r = reader.Reader()
     assert r.stage(np.zeros((480, 852, 3), dtype=np.uint8)) == "idle"
-    from profile_mode import ART, LOCAL
+    from profile_mode import ART, LOCAL, CUSTOM_ICONS
 
     assert len(faces(np.zeros((480, 852, 3), dtype=np.uint8))) == 4
     if LOCAL:
         print("Trained models: OCR, grid, category and portrait.")
-        if ART:
-            from item_fingerprint import atlas, catalog_bank
-
-            assert atlas().shape == (355, 192) and refs().shape == (355, 384)
-            for grade in ("S", "Z"):
-                assert len(catalog_bank(grade)[0])
-            print("Local item vectors OK")
+        from item_fingerprint import atlas, catalog_bank, pose_bank
+        if not ART:
+            raise ValueError("缺少藏品识别模型，请重新安装")
+        def check_vectors(count, first, second):
+            for vectors, width in ((first, 192), (second, 384)):
+                if vectors.shape != (count, width) or not np.isfinite(vectors).all():
+                    raise ValueError("藏品识别特征无效")
+        check_vectors(355, atlas(), refs())
+        for grade in ("S", "Z"):
+            ids, first, second = catalog_bank(grade)
+            check_vectors(len(ids), first, second)
+        if not CUSTOM_ICONS:
+            ids, first, second = pose_bank()
+            check_vectors(len(ids), first, second)
+        print("Item matching OK: 355 catalogue entries")
         board([np.zeros((480, 852, 3), dtype=np.uint8)])
         assert (
             len(r.ocr(np.zeros((480, 852, 3), dtype=np.uint8), [(465, 16, 516, 34)]))

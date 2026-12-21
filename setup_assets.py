@@ -66,6 +66,7 @@ def mode():
         d = json.loads(STAMP.read_text("ascii"))
         if (
             set(d) in (LOCAL, LOCAL | ICONS)
+            and d["app/names.json"] == TRAINED["trained/names.json"]
             and all(d[n] == FULL[n] for n in BUNDLED)
             and valid(ROOT, d)
             and not any((ROOT / n).exists() for n in FULL.keys() - set(d))
