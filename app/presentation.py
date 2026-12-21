@@ -146,6 +146,9 @@ def valuation_view(
             info["gridNote"] = "整类揭示未通过核对，当前仅按已见藏品估值"
         elif s.get("randomGrades"):
             info["gridNote"] = f"已按本场记录校准 {s['randomGrades']} 件随机品质"
+        if s.get("layoutApproximation"):
+            info["gridNote"] = "连续摆放样本不足 · 当前为分组近似估值"
+            info["layoutApproximation"] = True
         if unverified_rare:
             info["gridNote"] = "额外稀有标记未核实，未纳入估价"
         for prop in ("catalogueChecked", "approxCategory"):

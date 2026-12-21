@@ -250,6 +250,29 @@ class Bank:
         )
 
     def estimate(self, tiles, facts, closed="", weights=None, *, samples=224, confirmed=None, seed=259831, quality=False):
+        # A price constraint changes the conditional draws, not the physical
+        # box prior. In particular a known last-row tile rules out short boxes.
+        if (weights is None and hasattr(self, "layout") and self.room == WEALTHY.name
+                and not closed and tiles and not quality and len(facts) >= 2):
+            plan = Plan(facts)
+            if (plan.scopes and any(scope.mean is not None for scope in plan.scopes)
+                    and not set(facts) - set(plan.prices) - set(range(8201,8207))):
+                from .service import supported
+                from .work import checkpoint
+                primary = self._estimate(tiles, facts, closed, weights, samples, confirmed, seed, quality)
+                if supported(primary):
+                    return primary
+                # Sparse means can exhaust all physical proposals. Permit a
+                # separate approximate result, never mixed with ordered draws.
+                checkpoint()
+                backup = self._estimate(tiles, facts, closed, weights, samples, confirmed, seed, quality, groups=True)
+                if supported(backup):
+                    backup["layoutApproximation"] = True
+                    return backup
+                return primary
+        return self._estimate(tiles, facts, closed, weights, samples, confirmed, seed, quality)
+
+    def _estimate(self, tiles, facts, closed, weights, samples, confirmed, seed, quality, *, groups=False):
         # Low-level conditioning for a catalogue batch. Application and
         # research callers use Evidence.estimate, including reliability,
         # room calibration and any information visible at this point.
@@ -263,7 +286,7 @@ class Bank:
             plan = Plan(facts)
             joint = None
             method = "joint-catalogue"
-            if self.room == WEALTHY.name and not closed and len(facts) == 6 and getattr(self.layout, "category_known", ()):
+            if not groups and self.room == WEALTHY.name and not closed and len(facts) == 6 and getattr(self.layout, "category_known", ()):
                 from .joint_search import propose
                 joint = propose(self.layout, tiles, plan, seed, samples)
             if (not closed and len(facts)>=8 and self.room==WEALTHY.name
@@ -271,12 +294,11 @@ class Bank:
                 from .integer_groups import proposal as integer_proposal
                 joint=integer_proposal(self.layout,tiles,plan)
                 method="integer-groups"
-            # Keep the specialized disclosed-category solve when available.
-            # Other mixed observations use the shared numeric constraints.
-            if (joint is None and self.room == WEALTHY.name and not closed
-                    and len(facts) >= 2 and plan.scopes and not quality):
-                from .group_search import propose as group_proposal
-                joint = group_proposal(self.layout, tiles, plan, seed, samples)
+            if groups:
+                from .group_search import propose
+                joint = propose(self.layout, tiles, plan, seed, samples)
+                if joint is None:
+                    return None
                 method = "joint-groups"
             if joint is not None:
                 ids, weight, at = joint
@@ -334,7 +356,19 @@ class Bank:
                 from .premium import draw
                 ids, weight = draw(conditioned.ids, weight, plan, seed)
                 conditioned = Bank(ids, room=self.room)
+            draws = 0
+            pressure = getattr(self, "pressure", None)
+            if (pressure and pressure["room"] == self.room and proposal.get("ordered")
+                    and getattr(self, "pressure_redraw", True)
+                    and not getattr(self.layout, "complete_categories", None)):
+                from .pressure import redraw
+
+                sampled, draws = redraw(pressure, conditioned.ids, at, tiles, facts, seed)
+                if draws:
+                    conditioned = Bank(sampled, room=self.room)
             post=conditioned.evaluate(tiles,plan,weight)
+            if post and draws:
+                post["pressureDraws"] = draws
             if post:plan.describe(post,method)
             if post and "gradeGuide" in proposal:
                 post["gradeGuide"]=proposal["gradeGuide"]

@@ -1016,7 +1016,8 @@ def secondary(x):
     z=x.get('rush')
     if z and z.get('close') and not x.get('partial'):
         sub=f"抢拍与等待接近 · 现在抢 {z['delta']:+,} 币"
-    if x.get('gridNote'):sub+=' · 标记待核'
+    if x.get('layoutApproximation'):sub+=' · 分组近似'
+    elif x.get('gridNote'):sub+=' · 标记待核'
     if phase=='pub' and fact and fact.get('source')=='buy' and fact.get('round')==x.get('round'):
         sub='已购 · '+fact['label']+' '+fact['value']
     if x.get('partialPrices'):

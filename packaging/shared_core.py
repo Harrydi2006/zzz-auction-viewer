@@ -15,6 +15,7 @@ MAP = {f"app/{name}.py": f"app/{name}.py" for name in FIXED}
 MAP.update({"app/valuation/auction_cpu.dll": "trained/auction_cpu.dll",
             "app/whole/vectors.npz": "trained/vectors.npz",
             "tests/test_adaptive.py": "test_adaptive.py",
+            "tests/test_evidence_equivalence.py": "test_evidence_equivalence.py",
             "tests/test_layout_recovery.py": "test_layout_recovery.py",
             "cuda/contour.cu": "cuda/contour.cu"})
 for name in ("weight.ptx", "contour_cuda.ptx", "contour_v2.npz", "cells.npz",

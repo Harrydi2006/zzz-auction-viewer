@@ -2,12 +2,46 @@
 
 from dataclasses import dataclass, replace
 
-from game_rules import PUBLIC
+from game_rules import PUBLIC, proven_highest
 from selection_evidence import Reveal, complete_groups, grade_sample
 
 from valuation.calibrate import adjust, price_prior, pooled_price
 
 from .posterior import gap_estimate
+
+
+def represented(k, seen):
+    # A displayed mean may be compiled into its equivalent count and sum.
+    return k in seen or (k in (8502,8503,8504) and k-298 in seen and k-199 in seen)
+
+
+def canonical_facts(facts, tiles):
+    """Normalize proved identities only. Keep conflicts for the likelihood check."""
+    result = dict(facts)
+    if 8001 in result:
+        grade = result.pop(8001)
+        if proven_highest(result, tiles) != grade:
+            result[8001] = grade
+    # A, S, Z mean and count determine a unique price on the 50-coin lattice.
+    # Even at 120 items the two-decimal display error is less than one coin.
+    for i in (2, 3, 4):
+        mean, count, total = 8500+i, 8202+i, 8301+i
+        if mean not in result:
+            continue
+        n = result.get(count)
+        if n is None and total in result and result[mean] > 0:
+            n = round(result[total] / result[mean])
+        if not n or not 1 <= n <= 120:
+            continue
+        value = 50 * round(n * result[mean] / 50)
+        if (value > 0 and value == result.get(total, value)
+                and abs(value / n - result[mean]) <= .00501):
+            result[count], result[total] = n, value
+            del result[mean]
+    if 8201 in result and all(k in result for k in range(8202,8207)):
+        if result[8201] == sum(result[k] for k in range(8202,8207)):
+            del result[8201]
+    return tuple(sorted(result.items()))
 
 
 @dataclass(frozen=True)
@@ -39,7 +73,7 @@ class Evidence:
         return cls(
             closed,
             tuple(tuple(t.items()) for t in tiles),
-            tuple(facts.items()),
+            canonical_facts(facts, tiles),
             tuple(bias),
             confirmed,
             reveal,
@@ -97,6 +131,10 @@ class Evidence:
             if layers is not None:
                 from .box_law import temperature
                 current = temperature(current, self, layers)
+            pressure = getattr(bank, "pressure", None)
+            if pressure and pressure["room"] == bank.room:
+                from .pressure import condition
+                current = condition(pressure, current, self)
             return current
 
         if empirical is not None:

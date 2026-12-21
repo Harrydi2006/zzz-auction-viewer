@@ -11,6 +11,7 @@ from infer import Bank
 from selection_evidence import SkillReveals
 from valuation.support import Support
 from valuation import scene_live
+from valuation.service import canonical_facts, represented
 from valuation.service import Evidence, calibration_bias, confirmed_grid, supported
 from valuation.posterior import distribution as distribution, quantiles as quantiles
 from presentation import PriceAxis, out, wait, valuation_view
@@ -134,6 +135,7 @@ class Reader:
     self.final_evidence=None;self.final_observations={}
     self.cover_cache=None
     self.feedback=Feedback()
+    self.duplicates=set()
     self.failed_evidence=None;self.key=None;self.last_ref=None;self.ref=None;self.current=[];self.issue=None
     self.grid_disputed=False
     self.skill=Progressive();self.guard=self.board_state.guard
@@ -549,7 +551,7 @@ class Reader:
     if (not self.room or self.collection.conflict or self.grid_disputed or self.issue
         or not self.key or not self.p or not self.current or self.current!=self.tiles
         or self.bid_proof!=self.bid_scope()
-        or self.key[2]!=tuple(sorted(self.facts.items()))
+        or self.key[2]!=canonical_facts(self.facts,self.tiles)
         or (self.hero==2 and self.skill.closed!=self.key[0])):
         return False
     return True
@@ -607,13 +609,16 @@ class Reader:
     # round label alone is insufficient during a partial capture.
     confirmed=bool(self.skill.confirmed) and confirmed_grid(closed,tiles,self.grid_disputed,self.audit)
     reveal=Evidence.reveal_from_key(self.key) if covered else self.observe_selection(tiles)
-    scene=scene_live.select(self,closed,tiles)
-    evidence=Evidence.capture(closed,tiles,self.facts,bias,confirmed=confirmed,reveal=reveal,scene=scene)
+    evidence=scene_live.capture(self,closed,tiles,bias,confirmed,reveal)
     self.audit.pop("skill_categories",None)
     self.audit.pop("random_grades",None)
     self.audit.update(evidence.reveal.fields())
     self.audit['valuation_input']=dict(closed=evidence.closed,confirmed=evidence.confirmed,scene=evidence.scene)
     key=evidence.key
+    if self.duplicates:
+        self.duplicates={k for k in self.duplicates if k in self.facts and
+            canonical_facts({i:v for i,v in self.facts.items() if i!=k},tiles)==evidence.facts}
+        if self.duplicates:self.audit['redundantFacts']=sorted(self.duplicates)
     if covered:
         if key!=self.key:
             self.final_grid=None
@@ -747,7 +752,12 @@ class Reader:
     if source[0]!='derived':self.book.confirm(source,key,v)
     else:self.audit['derived_highest']=v
     if key not in self.facts:
-        self.facts[key]=v;self.p=None
+        before=canonical_facts(self.facts,self.tiles)
+        self.facts[key]=v
+        if canonical_facts(self.facts,self.tiles)==before:
+            self.duplicates.add(key)
+        else:
+            self.p=None
         self.received[key]=source
  def offer_values(self,r,offers):
     self.book.observe(self.phase,r,offers)
@@ -896,7 +906,7 @@ class Reader:
     self.feedback.observe(self,view,fact_value)
     self.add_preview(view)
     if (private_rows and self.phase=='buy' and self.key and self.key==self.failed_evidence
-        and self.key[2]==tuple(sorted(self.facts.items())) and not self.grid_disputed
+        and self.key[2]==canonical_facts(self.facts,self.tiles) and not self.grid_disputed
         and not self.reset_vote and not self.endVotes and not view.get('q')
         and not view.get('catalogueSupport',{}).get('conflict')
         and not any(self.audit.get(k) for k in ('unstable_grid','deferred_marks','value_conflict',
@@ -937,7 +947,7 @@ class Reader:
                     view.update(reason="已知下限 "+coins(proof["floor"])+" · 暂不报价")
                 return
     if (self.issue in (None,SPARSE) and self.tiles
-        and self.key and self.key[2]==tuple(sorted(self.facts.items()))
+        and self.key and self.key[2]==canonical_facts(self.facts,self.tiles)
         and not self.grid_disputed and self.key==self.failed_evidence):
         # Price proofs always precede relaxed previews and old estimates.
         token=(self.venue,self.key)
@@ -997,13 +1007,16 @@ class Reader:
     if self.facts:
         view['facts']=[txt(k)+' '+fact_value(k,v) for k,v in self.facts.items()]
         k=next(reversed(self.facts))
-        applied=bool(view.get('q') and self.p and k in self.p.get('seen',()))
+        applied=bool(view.get('q') and self.p and represented(k,self.p.get('seen',())))
         source=self.received.get(k)
         view['lastFact']=dict(id=k,label=txt(k),value=fact_value(k,self.facts[k]),applied=applied,
                               source=source[0] if source else None,round=source[1] if source else None)
         if source==(self.phase,r) and self.phase in ('lot','buy'):
             prefix={'lot':'竞得','buy':'已购','pub':'公示'}[self.phase]
             state=' · 已纳入估值'
+            if k in self.duplicates:
+                state=' · 已知信息'
+                applied=True
             if k in view.get('catalogueChecked',()):state=' · 已核对品类小计'
             if k in view.get('approxCategory',()):state=' · 小计近似估值'
             view.update(title=prefix+' · '+txt(k),phase=self.phase,round=r,
@@ -1023,7 +1036,8 @@ class Reader:
             view['title']='公示 · '+txt(k)
             reveal=view.get('reveal')
             if k in self.facts:
-                view['reason']=fact_value(k,self.facts[k])+(' · 已纳入估值' if view.get('q') and self.p and k in self.p.get('seen',()) else ' · 已记录')
+                view['reason']=fact_value(k,self.facts[k])+(' · 已纳入估值' if view.get('q') and self.p and represented(k,self.p.get('seen',())) else ' · 已记录')
+                if k in self.duplicates:view['reason']=fact_value(k,self.facts[k])+' · 已知信息'
                 if k==8002 and view.get('unitNote'):view['reason']=view['unitNote']
                 if view.get('q') and self.p and k in self.p.get('meanProof',{}):
                     n,total=self.p['meanProof'][k]
@@ -1100,7 +1114,7 @@ class Reader:
  def static_view(x):
     return {k:v for k,v in x.items() if k in {
         'hero','round','q','hist','progress','ess','facts','closed','visible','skill','space','cellPrice','unitNote',
-        'identified','joint','coarse','priorInfo','sceneTail','uiBoard','scanGap','catalogueChecked','approxCategory','layouts','aCells','aLarge','spent','reference','tail','highestGrade','gradeFact','rare','reveal','regions','anchors','packing'}}
+        'identified','joint','coarse','priorInfo','layoutApproximation','sceneTail','uiBoard','scanGap','catalogueChecked','approxCategory','layouts','aCells','aLarge','spent','reference','tail','highestGrade','gradeFact','rare','reveal','regions','anchors','packing'}}
  def finish_receipt(self,receipt):
     self.done=True
     gross=self.receipt_tracker.label() if not receipt else None
@@ -1143,7 +1157,7 @@ class Reader:
     if (not self.stream or not self.room or not self.started or not self.key or not self.p
         or self.final_seen or self.collection.conflict or self.issue or self.grid_disputed
         or self.endVotes or self.reset_vote or self.done or not self.transition_until
-        or time.monotonic()>self.transition_until or self.key[2]!=tuple(sorted(self.facts.items()))
+        or time.monotonic()>self.transition_until or self.key[2]!=canonical_facts(self.facts,self.tiles)
         or self.audit.get('unstable_grid') or self.audit.get('skill_transition')
         or self.audit.get('value_conflict') or self.audit.get('deferred_marks')
         or self.continuation_scope!=(self.venue,self.hero,self.lastRound,self.key)
@@ -1186,7 +1200,7 @@ class Reader:
         or self.endVotes or self.reset_vote or self.final_seen or not self.key or not self.started
         or self.lastRound not in (1,2,3,4) or not self.transition_until or now>self.transition_until):
         return
-    if self.key[2]!=tuple(sorted(self.facts.items())):return
+    if self.key[2]!=canonical_facts(self.facts,self.tiles):return
     self.audit['transition']=True
     if self.late_picture and self.hero!=2 and now-self.late_picture[-1]<=7:
         # The grid can remain visible behind the countdown. Only revisit

@@ -3,6 +3,7 @@
 from game_rules import CARDS, txt, reveal_fields
 from profile_mode import ART
 from receipts import LABEL
+from valuation.service import represented
 
 
 def outline_detail(entry):
@@ -40,7 +41,7 @@ def quality(entry, post, facts):
     k = entry["id"]
     if "amount" not in entry:
         return "等数值", False
-    if k not in post.get("seen", ()) or facts.get(k) != entry["amount"]:
+    if not represented(k, post.get("seen", ())) or facts.get(k) != entry["amount"]:
         return "待计入", False
     if k in post.get("approxCategory", ()) or k in post.get("coarse", ()):
         return "近似计入", True
@@ -164,6 +165,8 @@ class Feedback:
                     status = "部分计入" if pending else "已计入" if count else "待核格盘"
             else:
                 status, applied = quality(e, p, reader.facts)
+                if k in getattr(reader,"duplicates",()) and amount == reader.facts.get(k):
+                    status, applied = "已知信息", False
                 if amount is not None:
                     detail = format_value(k, amount)
                 if trusted and applied and k in p.get("meanProof", {}):

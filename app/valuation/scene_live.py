@@ -93,6 +93,31 @@ def select(reader, closed, tiles):
     return scene
 
 
+def capture(reader, closed, tiles, bias, confirmed, reveal):
+    """A phase is a calibration opportunity only when the evidence changes."""
+    from .service import Evidence
+    from dataclasses import replace
+
+    scene = select(reader, closed, tiles)
+    current = Evidence.capture(closed, tiles, reader.facts, bias, confirmed=confirmed,
+                               reveal=reveal, scene=scene)
+    old = reader.key
+    audit = reader.audit.get("sceneTail")
+    if (not old or not audit or audit["reason"] in ("disabled", "unverified")
+            or reader.issue or reader.grid_disputed or reader.collection.conflict
+            or reader.audit.get("round", reader.lastRound) != reader.lastRound
+            or any(reader.audit.get(k) for k in ("unstable_grid","unverified_rare",
+                   "verified_subset","deferred_marks","skill_transition","value_conflict","picker_open"))):
+        return current
+    previous = Evidence.scene_from_key(old)
+    if scene != previous and current.key != old:
+        same = replace(current, scene=previous)
+        if same.key == old:
+            audit.update(scene=previous, reason="same_evidence")
+            return same
+    return current
+
+
 def apply(bank, post, evidence, *, marginal=False):
     """Apply exactly once, after the v129 posterior or pooled price law is final."""
     scene = getattr(evidence, "scene", "")

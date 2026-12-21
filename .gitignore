@@ -210,3 +210,6 @@ runtime/
 !/test_adaptive.py
 !/test_layout_recovery.py
 !/test_shared.py
+!/app/valuation/position.py
+!/app/valuation/pressure.py
+!/test_evidence_equivalence.py
