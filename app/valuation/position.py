@@ -249,6 +249,63 @@ def load(data, prefix, room):
     )
 
 
+def reweight(values, weights, target):
+    """Minimum relative entropy adjustment of a positive catalogue posterior.
+
+    Solve E[v] = target by exponential tilting. Zero-mass rows never
+    participate. At a boundary retain the original odds among tied draws.
+    Returns private decision arrays, never a replacement for the sampler.
+    """
+    v = np.asarray(values, dtype=float)
+    w = np.asarray(weights, dtype=float)
+    if (
+        v.ndim != 1
+        or v.shape != w.shape
+        or not np.isfinite(target)
+        or not np.isfinite(w).all()
+        or (w < 0).any()
+    ):
+        raise ValueError("invalid candidate weights")
+    ok = w > 0
+    v, w = v[ok], w[ok]
+    if not len(v) or not np.isfinite(v).all() or not np.isfinite(w.sum()):
+        raise ValueError("invalid candidate support")
+    low, high = v.min(), v.max()
+    if target <= low or target >= high:
+        keep = v == (low if target <= low else high)
+        return v[keep], w[keep] / w[keep].sum()
+    w /= w.sum()
+    if round(float(v @ w)) == target:
+        return v, w
+    # Scale to the support diameter. The derivative of the tilted mean is
+    # the variance. Keep a bracket even on very sparse, skewed posteriors.
+    x = (v - target) / (high - low)
+    log_w = np.log(w)
+    lo, hi, t = -np.inf, np.inf, 0.0
+    for _ in range(90):
+        z = log_w + t * x
+        prob = np.exp(z - z.max())
+        prob /= prob.sum()
+        residual = float(prob @ x)
+        if abs(residual) * (high - low) < 1.0e-4:
+            return v, prob
+        if residual > 0:
+            hi = t
+        else:
+            lo = t
+        variance = float(prob @ ((x - residual) ** 2))
+        step = t - residual / variance if variance > 1.0e-20 else np.nan
+        if not np.isfinite(lo):
+            lo_bound = t - max(1.0, abs(t) * 2)
+            t = max(lo_bound, step) if step < t else lo_bound
+        elif not np.isfinite(hi):
+            hi_bound = t + max(1.0, abs(t) * 2)
+            t = min(hi_bound, step) if step > t else hi_bound
+        else:
+            t = step if lo < step < hi else (lo + hi) * 0.5
+    raise ArithmeticError("candidate tilt failed to converge")
+
+
 def bid_hist(reader, info, post):
     """Use the same final visible evidence as the solver, after pooling local and peer draws."""
     hist = info["hist"]
@@ -290,11 +347,32 @@ def bid_hist(reader, info, post):
         )
         # A pooled update may carry only draws, with the known floor on the original solve.
         floor = (reader.p or {}).get("floor", 0)
-        mean = max(model.estimate(x), int(floor))
+        target = max(model.estimate(x), int(floor))
+        # Captures repeatedly reuse the same immutable snapshot until the
+        # next batch. Never reapply the correction to a previous decision.
+        cache = getattr(reader, "_position_cache", None)
+        if (
+            cache
+            and cache[0] is hist
+            and cache[1] is post["v"]
+            and cache[2] is post["w"]
+            and cache[3] == target
+        ):
+            decision = cache[4]
+        else:
+            v, w = reweight(post["v"], post["w"], target)
+            decision = {"mean": round(float(v @ w)), "_candidates": (v, w)}
+            reader._position_cache = (hist, post["v"], post["w"], target, decision)
+        mean = decision["mean"]
     except (ArithmeticError, ValueError, TypeError, KeyError, IndexError) as exc:
         info["positionError"] = type(exc).__name__
         return hist
     info["positionCalibration"] = dict(
-        baseMean=hist["mean"], adjustedMean=mean, delta=mean - hist["mean"], n=model.n
+        baseMean=hist["mean"],
+        adjustedMean=mean,
+        delta=mean - hist["mean"],
+        n=model.n,
+        targetMean=target,
+        supportLimited=mean != target,
     )
-    return dict(hist, mean=mean)
+    return decision
