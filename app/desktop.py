@@ -2,7 +2,7 @@
 import ctypes,os,sys,time,threading,json,traceback
 from pathlib import Path
 from profile_mode import STORAGE, LOCAL
-from viewer_version import VERSION
+from viewer_version import VERSION, DISPLAY_VERSION, identity
 # The policy tables are small. Do not fan out BLAS worker teams in the
 # game process's vicinity. This variable only affects this helper process.
 os.environ['OPENBLAS_NUM_THREADS']='1'
@@ -20,7 +20,7 @@ def save(file,values):
         return True
     except OSError:return False
 def failure(exc):
-    save('desktop-error.json',dict(version=VERSION,type=type(exc).__name__,
+    save('desktop-error.json',dict(version=DISPLAY_VERSION,**identity(),type=type(exc).__name__,
          trace=[(Path(f.filename).name,f.lineno,f.name)for f in traceback.extract_tb(exc.__traceback__)[-8:]]))
 if __name__ != '__mp_main__':
     try:
@@ -152,7 +152,7 @@ class Viewer:
         self.report('updating' if code==77 else 'closed')
         self.root.destroy()
     def report(self,state):
-        value=dict(version=VERSION,state=state,pid=os.getpid(),target=bool(self.target),
+        value=dict(version=DISPLAY_VERSION,**identity(),state=state,pid=os.getpid(),target=bool(self.target),
                    capture=bool(self.feed.ctrl),active=self.rounds.active,match=self.rounds.match,
                    gridError=((self.latest.get('journal') or {}).get('grid') or {}).get('error'),
                    sound=self.prefs['sound'],soundError=self.audio.error,vision=decoder.status(),
@@ -174,7 +174,7 @@ class Viewer:
         # Build a separate report. status.json and the journal contain unrelated data.
         box=boxes(self.target) if self.target else None
         geometry=self.feed.geometry or {}
-        report=dict(schema=1,version=VERSION,windowsBuild=sys.getwindowsversion().build,
+        report=dict(schema=1,version=DISPLAY_VERSION,**identity(),windowsBuild=sys.getwindowsversion().build,
                     target=bool(self.target),foreground=self.fore,paused=self.prefs['paused'],
                     capture=bool(self.feed.ctrl),frameReceived=self.feed.packet is not None,
                     client=box[2][2:] if box else None,frame=geometry.get('frame'),

@@ -135,7 +135,7 @@ python -m venv .venv
 <details>
 <summary>可选的本地图鉴导入</summary>
 
-仅使用自己有权使用的输入。可在首次安装前放入同版本的专用资源 ZIP，或兼容的图鉴 ZIP。安装程序按顺序检查 AuctionViewer-v139-Resources-PRIVATE.zip、AuctionViewer-v139-Windows-PRIVATE.zip、auction-catalog.json、zzz-auction-main.zip，否则直接使用模型内的数值字段。安装器不会执行 ZIP 内脚本。完成安装后优先复用已校验的资源。
+仅使用自己有权使用的输入。可在首次安装前放入同版本的专用资源 ZIP，或兼容的图鉴 ZIP。安装程序按顺序检查 `AuctionViewer-v<内部构建号>-Resources-PRIVATE.zip`、`AuctionViewer-v<内部构建号>-Windows-PRIVATE.zip`、auction-catalog.json、zzz-auction-main.zip，否则直接使用模型内的数值字段。安装器不会执行 ZIP 内脚本。完成安装后优先复用已校验的资源。
 
 图鉴 ZIP 只应含一份 auction-catalog.json，图标放在该文件旁的 items/ 或 android/app/src/main/assets/img/items/，按图鉴顺序命名为 0.webp 到 354.webp。模型核对 355 件物品的品质、品类、尺寸和价格的顺序。不会保留图鉴原文、描述或外部链接。带图标时本机生成四组匹配特征，该路径未验证真实图标准确率。详见[来源及使用范围](RIGHTS.md)。
 

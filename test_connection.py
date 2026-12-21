@@ -39,3 +39,16 @@ def test_capture():
 
 if __name__=='__main__':
     test_capture()
+
+
+def test_version_channels():
+    import pytest
+    from viewer_version import BUILD, VERSION, JOURNAL_VERSION, display_version, identity
+    assert VERSION == f'v{BUILD}' and JOURNAL_VERSION == f'{BUILD}.0'
+    assert display_version(None, 141) == 'dev-141'
+    for build in (141, 142):
+        assert display_version('v1.0.0', build) == 'v1.0.0'
+    for invalid in ('v139', '1.0.0', 'v1.01.0', 'v1.0', 'v1.0.0/..'):
+        with pytest.raises(ValueError):
+            display_version(invalid, BUILD)
+    assert identity()['build'] == BUILD

@@ -6,7 +6,7 @@ from profile_mode import STORAGE
 from settlement import FinalValue,outcome
 import grid_archive
 from game_rules import PUBLIC, WEALTHY, recorded_venue
-from viewer_version import JOURNAL_VERSION
+from viewer_version import JOURNAL_VERSION, identity
 
 ROOT=Path(os.environ.get("LOCALAPPDATA",Path.home()))/STORAGE/"logs"
 NAME=re.compile(r'[0-9]{8}-[0-9]{6}-[0-9a-f]{8}')
@@ -74,7 +74,7 @@ class Journal:
         try:
             self.folder.mkdir(mode=0o700,parents=True,exist_ok=True)
             self.file=(self.folder/(self.id+'.jsonl')).open('x',encoding='utf-8',buffering=1)
-            self.write('start',id=self.id,date=date.isoformat(timespec='milliseconds'),schema=1,version=JOURNAL_VERSION)
+            self.write('start',id=self.id,date=date.isoformat(timespec='milliseconds'),schema=1,version=JOURNAL_VERSION,**identity())
         except OSError:self.failed=True
         if self.monitor and not self.failed and os.name=="nt":
             try:

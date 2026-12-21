@@ -2,8 +2,7 @@
 import os,sys,math,glob
 from functools import lru_cache
 from pathlib import Path
-from viewer_version import VERSION
-from profile_mode import LOCAL
+from viewer_version import DISPLAY_VERSION as VERSION
 from PIL import Image,ImageDraw,ImageFont,ImageColor,ImageChops
 from PIL.ImageFont import Layout
 
@@ -400,10 +399,10 @@ class HUD(Paint):
         scene=dict(bid='终拍',buy='选购',lot='线索竞拍',pub='公示',settle='结算').get(x.get('phase'),'待机')
         self.txt(198,18.5,scene,14,YELLOW,'bold',56,'l',True,.5)
         trace=(x.get('journal') or {}).get('grid') or {}
-        flag='统计模型' if LOCAL else '日志异常' if (x.get('journal') or {}).get('ok') is False else '格盘缺帧' if trace.get('error') or trace.get('dropped') else '局后更新' if updating else (f"#{x['match']:02d}" if type(x.get('match'))==int else VERSION)
-        if x.get('secondsLeft') is not None and flag[0] in '#v':
+        flag='日志异常' if (x.get('journal') or {}).get('ok') is False else '格盘缺帧' if trace.get('error') or trace.get('dropped') else '局后更新' if updating else (f"#{x['match']:02d}" if type(x.get('match'))==int else VERSION)
+        if x.get('secondsLeft') is not None and flag[0] in '#vd':
             flag=str(x['secondsLeft'])+'s'
-        self.txt(303,19,flag,11 if len(flag)>=4 else 12,ASH if flag[0] in '#v' else YELLOW,'bold',45,'r')
+        self.txt(303,19,flag,11 if len(flag)>=4 else 12,ASH if flag[0] in '#vd' else YELLOW,'bold',45,'r')
         # Keep button positions stable when refresh is unavailable between rounds.
         can_refresh=x.get('match') and not (paused or settings or x.get('mode')=='done' or x.get('phase')=='settle')
         controls=[('expand','收起' if self.h>132 else '展开'),('refresh','刷新'),

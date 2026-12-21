@@ -2,7 +2,7 @@
 import os,sys,threading,time,json,subprocess,webbrowser,secrets,urllib.request
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
-from viewer_version import VERSION
+from viewer_version import DISPLAY_VERSION as VERSION
 BASE=Path(__file__).resolve().parent
 def html_template():
     from profile_mode import LOCAL

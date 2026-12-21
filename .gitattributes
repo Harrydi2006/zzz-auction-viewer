@@ -5,3 +5,4 @@
 /trained/* -text
 *.ps1 text eol=crlf
 /trained/*.ptx binary
+app/viewer_version.py export-subst

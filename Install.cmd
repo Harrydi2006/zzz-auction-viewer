@@ -10,7 +10,7 @@ echo [2/3] Installing dependencies...
 echo [3/3] Verifying models and testing the viewer...
 ".venv\Scripts\python.exe" -I -B -X utf8 setup_assets.py || goto error
 ".venv\Scripts\python.exe" -I -B -X utf8 check.py || goto error
-echo v139>".venv\viewer.ready" || goto error
+".venv\Scripts\python.exe" -I -B app\viewer_version.py >".venv\viewer.ready" || goto error
 echo Ready. Run Launch.cmd after reviewing README.md and RIGHTS.md.
 if /i not "%~1"=="--test" pause
 exit /b 0

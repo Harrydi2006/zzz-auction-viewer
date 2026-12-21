@@ -153,9 +153,10 @@ def select():
         return
     except ValueError:
         pass
+    from app.viewer_version import VERSION
     for name in (
-        "AuctionViewer-v139-Resources-PRIVATE.zip",
-        "AuctionViewer-v139-Windows-PRIVATE.zip",
+        f"AuctionViewer-{VERSION}-Resources-PRIVATE.zip",
+        f"AuctionViewer-{VERSION}-Windows-PRIVATE.zip",
         "auction-catalog.json",
         "zzz-auction-main.zip",
     ):

@@ -7,7 +7,6 @@ root = Path(__file__).resolve().parents[1]
 runtime, geos, target = (Path(arg).resolve() for arg in sys.argv[1:])
 with tempfile.TemporaryDirectory() as tmp:
     stage = Path(tmp)
-    shutil.copyfile(root / "packaging/launcher.go", stage / "launcher.go")
     shutil.copyfile(runtime, stage / "runtime.zip")
     subprocess.run(
         [
@@ -26,6 +25,18 @@ with tempfile.TemporaryDirectory() as tmp:
             "PRIVATE" in n or n.endswith((".sqlite3", ".jsonl", ".env"))
             for n in z.namelist()
         )
+        (stage / "launcher.go").write_bytes(z.read("packaging/launcher.go"))
+        # Use exactly the same committed version as the packaged application.
+        import runpy
+        module = stage / "viewer_version.py"
+        module.write_bytes(z.read("app/viewer_version.py"))
+        info = runpy.run_path(str(module))
+        version = info["DISPLAY_VERSION"]
+        if not info["COMMIT"]:
+            raise ValueError("Missing Git archive revision")
+        expected = f"AuctionViewer-{version}-win-x64.exe"
+        if target.name != expected:
+            raise ValueError(f"Expected output filename {expected}")
         z.writestr(zipfile.ZipInfo("packaging/geos-3.14.1.tar.bz2"), geos.read_bytes())
     subprocess.run(
         [
@@ -33,7 +44,7 @@ with tempfile.TemporaryDirectory() as tmp:
             "build",
             "-trimpath",
             "-buildvcs=false",
-            "-ldflags=-s -w",
+            f"-ldflags=-s -w -X main.displayVersion={version}",
             "-o",
             str(target),
             "launcher.go",
