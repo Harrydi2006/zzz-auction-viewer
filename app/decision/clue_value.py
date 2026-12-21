@@ -267,6 +267,8 @@ def policy_quote(catalogue, post, k, start, reach, target):
     if not extra:
         return result
     info["pairedDelta"] = (info["pairedDelta"] + extra["pairedDelta"])/2
+    if "_rushDelta" in info and "_rushDelta" in extra:
+        info["_rushDelta"] = (info["_rushDelta"] + extra["_rushDelta"])/2
     for branch, second in zip(info["endings"],extra["endings"],strict=True):
         branch["delta"] = round((branch["delta"]+second["delta"])/2)
         branch["secondLater"] = second["later"]
@@ -321,6 +323,9 @@ def single_path(catalogue, post, k, start, reach, target):
             table = np.stack([np.bincount(count,weights=row,minlength=121)
                               for row in (w,w*v,*utility)])
             info["_capTable"] = (prob, float(delta), table)
+        if post.get("_paired") and end == start and start in (2,3):
+            # Preserve the signed, unrounded ending before mixing later rounds.
+            info["_rushDelta"] = float(delta)
         gain += prob * delta
         parts.append(dict(end=end, probability=prob, delta=round(delta), later=used))
     info.update(pairedDelta=float(gain), policy="meanCeiling", endings=parts)

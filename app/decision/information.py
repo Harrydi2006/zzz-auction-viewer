@@ -214,6 +214,7 @@ def _quote(catalogue, k, p, round_no, reach, spent):
         before, after = value(empty, True), value(signals[0], True)
         p.setdefault("_precision", {})[k] = dict(before=round(before), after=round(after))
     reason = ""
+    immediate = None
     if learned:
         later = empty
         prob = 1.0
@@ -235,11 +236,10 @@ def _quote(catalogue, k, p, round_no, reach, spent):
                     # differently on each draw. Restore the fixed price order.
                     matrix=matrix[p["_policyRows"][stage]]
                     info[stage]=info.get(stage,0)+prob*(1-chance)*matrix
-                gain += (
-                    prob
-                    * (1 - chance)
-                    * delta(later, max(2, i), min(i, 3) if closed and i > round_no else 0)
-                )
+                branch = delta(later, max(2, i), min(i, 3) if closed and i > round_no else 0)
+                if i == round_no:
+                    immediate = branch
+                gain += prob * (1 - chance) * branch
             prob *= chance
             if closed and i < 3:
                 later = later + outline(i)
@@ -249,7 +249,7 @@ def _quote(catalogue, k, p, round_no, reach, spent):
         if not reason:
             reason = "按实局接价和终拍策略估算"
     else:
-        gain = delta(empty)
+        gain = immediate = delta(empty)
         if closed and round_no <= 2:
             later = empty
             prob = 1.0
@@ -268,11 +268,21 @@ def _quote(catalogue, k, p, round_no, reach, spent):
     # Complete cards also contain the exact scalar projections. Compare on
     # the same decision branches and do not add correlated signals.
     for projection in {14002: (8001, 8106, 8401), 15003: (8402,)}.get(k, ()):
-        gain = max(gain, quote(catalogue, projection, p, round_no, reach, spent)[0])
+        projected = quote(catalogue, projection, p, round_no, reach, spent)[0]
+        gain = max(gain, projected)
+        if immediate is not None and p.get("_paired"):
+            other = p.get("_precision", {}).get(projection, {}).get("_rushDelta")
+            if other is None and projected:
+                immediate = None
+            else:
+                immediate = max(immediate, max(0, int(other or 0)))
     if k == 14002:
         reason = "含最高品质、单价、品类和轮廓"
     if p.get("_paired"):
-        p.setdefault("_precision", {}).setdefault(k, {})["pairedDelta"] = float(gain)
+        detail = p.setdefault("_precision", {}).setdefault(k, {})
+        detail["pairedDelta"] = float(gain)
+        if immediate is not None and round_no in (2,3):
+            detail["_rushDelta"] = float(immediate)
     amount = max(0,int(gain))
     if f == 7:
         reason = "按品类、轮廓尺寸和已知品质估价"

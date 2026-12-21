@@ -90,6 +90,7 @@ def purchase_snapshot(base, menu, batches):
         if ignored:
             precision["ignoredOutline"] = True
         precision.pop("pairedDelta",None)
+        precision.pop("_rushDelta",None)
         precision.pop("_countPolicy",None)
         precision.pop("_capTable",None)
         # Keep per-seed scenarios internal. A representative path is not

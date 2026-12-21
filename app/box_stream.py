@@ -457,6 +457,77 @@ def requires_pool_gate(sig):
     return sig[-1] or str(sig[0]).startswith("E/")
 
 
+def final_quote(row, rnd):
+    """Project one independent draw to its already simulated current ending."""
+    cap, why, detail = row
+    if detail is not None and not isinstance(detail, dict):
+        return None
+    if not detail or "_rushDelta" not in detail:
+        # Deterministic zero information has no future-dependent utility.
+        return row if cap == 0 and (not detail or detail.get("known")) else None
+    delta = detail["_rushDelta"]
+    if not isinstance(delta, (int, float)) or not np.isfinite(delta):
+        return None
+    info = dict(detail, pairedDelta=delta)
+    if "endings" in info:
+        if not isinstance(info["endings"], list) or not info["endings"]:
+            return None
+        first = info["endings"][0]
+        if not isinstance(first, dict) or first.get("end") != rnd or not first.get("probability"):
+            return None
+        info["endings"] = [dict(first, probability=1., delta=round(delta))]
+    if "_capTable" in info:
+        # Cross-fit the immediate policy again with unit branch weight.
+        info["_capTable"] = (1., delta, info["_capTable"][2])
+    if "_countPolicy" in info:
+        return None
+    if "_withoutOutline" in info:
+        coarse = info["_withoutOutline"]
+        if not isinstance(coarse, dict) or "_withoutOutline" in coarse or "_rushDelta" not in coarse:
+            return None
+        simple = final_quote((cap, why, coarse), rnd)
+        if simple is None:
+            return None
+        info["_withoutOutline"] = simple[2]
+    suffix = " · 自动学习" if info.get("priceLink") == "learned" else (
+        " · 价格联动" if info.get("priceLink") else "")
+    return max(0,round(delta)), "本轮终拍 · 无后续线索"+suffix, info
+
+
+def resume_quotes(old, menu, quotes):
+    # The caller owns a single evidence key, venue and solver signature.
+    if not old or not menu or old[:2] != menu[:2] or old[3:] != menu[3:]:
+        return {}
+    if old == menu:
+        return quotes
+    rnd = menu[0]
+    if rnd not in (2,3) or menu[-1] != "buy":
+        return {}
+    from continuation import path
+    if path(menu[2])[rnd-1] != 0 or path(old[2])[rnd-1] == 1:
+        return {}
+    result = {}
+    for route, batches in quotes.items():
+        for batch in batches:
+            projected = {k:v for k,row in batch.items()
+                         if (v := final_quote(row, rnd)) is not None}
+            if projected:
+                result.setdefault(route, []).append(projected)
+    return result
+
+
+def publish_quotes(box, menu, quotes):
+    if not menu or len(quotes) < 3 or not any(
+            sum(k in b for b in quotes) >= 3 for k in menu[1]):
+        return
+    from refine import purchase_snapshot
+    _, prices = purchase_snapshot({}, menu, quotes)["_purchase"]
+    prices = {k:v for k,v in prices.items() if len(v[3]) >= 3}
+    if prices:
+        box["_purchase"] = (menu, prices)
+    return prices
+
+
 class Routes:
     """Separate posteriors and menu draws for each solver and weighting mode."""
     def __init__(self, sig, room, model, categories=()):
@@ -464,10 +535,19 @@ class Routes:
         self.sig, self.room, self.model = sig, room, model
         self.pools = {}
         self.selected = None
+        self.saved_menu = None
+        self.saved_quotes = {}
         self.reset_menu()
 
-    def reset_menu(self):
-        self.quotes = {}
+    def reset_menu(self, menu=None):
+        # A rush animation temporarily removes all offers. Suspend only the
+        # last menu within this pool. Never expose old actions on that frame.
+        if menu and isinstance(menu, tuple):
+            self.quotes = resume_quotes(self.saved_menu, menu, self.saved_quotes)
+            self.saved_menu, self.saved_quotes = menu, self.quotes
+        else:
+            self.quotes = {}
+        self.resumed = {route:len(rows) for route,rows in self.quotes.items()}
         self.accepted = Counter()
         self.reasons = Counter()
         self.rejection_streak = self.peak_rejections = 0
@@ -767,7 +847,12 @@ class Stream:
         # category is not a new observation. Keep both existing pools.
         if sig and sig[2] and self.request and self.request[0]==key:
             prev=self.request[1]
-            if prev and prev[:3]==sig[:3] and prev[4:]==sig[4:] and {prev[3],sig[3]}=={False,True}:
+            # Replicated empirical and unweighted draws already have
+            # separate pools. A single refinement toggling E/ must not
+            # discard them when both routes admit exactly the same draws.
+            if (prev and str(prev[0]).removeprefix("E/")==str(sig[0]).removeprefix("E/")
+                    and prev[1:3]==sig[1:3] and prev[4:]==sig[4:]
+                    and (prev[3]==sig[3] or {prev[3],sig[3]}=={False,True})):
                 sig=prev
         self.last = time.monotonic()
         if self.request is None or self.request[:3] != (key, sig, menu):
@@ -789,6 +874,9 @@ class Stream:
                 # obsolete menu, keep the last cumulative price distribution.
                 carry = previous[1].copy()
                 carry.pop("_purchase", None)
+                if "progress" in carry:
+                    carry["progress"] = carry["progress"].copy()
+                    carry["progress"].pop("resumedQuotes", None)
             if not (sig and self.request and self.request[:2] == (key, sig)):
                 self.floor.value = self.epoch.value + 1
             self.epoch.value += 1
@@ -895,12 +983,7 @@ class Stream:
                     if sig or (prior and prior[0][0][:2] != key[:2]):
                         prior = None
                     current = req
-                    if (
-                        not old
-                        or old[:2] != req[:2]
-                        or old[3][2].room != bank.room
-                        or (sig and route is None)
-                    ):
+                    if not keep or old[3][2].room != bank.room:
                         if (
                             old
                             and sig
@@ -920,7 +1003,18 @@ class Stream:
                         mix = Mixture(bank.room, model)
                         route = None
                         routes = Routes(sig, bank.room, model, evidence.reveal.categories)
-                    routes.reset_menu()
+                    routes.reset_menu(menu)
+                    # Republish without waiting for another solve. Only a
+                    # matching cumulative snapshot can carry a recommendation.
+                    latest = self.latest
+                    if (keep and route in routes.resumed and latest
+                            and latest[0] == generation and latest[1].get("progress")):
+                        carried = latest[1].copy()
+                        prices = publish_quotes(carried, menu, routes.quotes[route])
+                        if prices and self.request is req and self.epoch.value == generation:
+                            carried["progress"] = dict(carried["progress"],
+                                resumedQuotes=routes.resumed[route])
+                            self.latest = generation, carried
                     remote = Counter()
                     remote_quotes = 0
                     last_stats = 0
@@ -1112,25 +1206,12 @@ class Stream:
                     if route[2]:
                         box["completeCategories"] = route[2]
                     box["progress"]["categoryWeighted"] = route[3]
-                    # Targeted quotes from the preceding route may arrive
-                    # before a complete menu. Never synchronously fill gaps.
-                    if (
-                        menu
-                        and len(quotes) >= 3
-                        and any(sum(k in b for b in quotes) >= 3 for k in menu[1])
-                    ):
-                        from refine import purchase_snapshot, priority_card
-
-                        box.update(purchase_snapshot({}, menu, quotes))
-                        # Only publish cards with their own three batches.
-                        # Missing siblings must not force a synchronous solve.
-                        prices = box["_purchase"][1]
-                        for card in menu[1]:
-                            if card in prices and len(prices[card][3]) < 3:
-                                del prices[card]
-                        fees = self.fees
-                        if fees and menu == fees[0]:
-                            priority = priority_card(menu, box["_purchase"][1], fees[1])
+                    if route in routes.resumed:
+                        box["progress"]["resumedQuotes"] = routes.resumed[route]
+                    prices = publish_quotes(box, menu, quotes)
+                    if prices and self.fees and menu == self.fees[0]:
+                        from refine import priority_card
+                        priority = priority_card(menu, prices, self.fees[1])
 
                     costs["publish"] += time.monotonic()-now
                     if generation == self.epoch.value:
