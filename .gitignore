@@ -181,3 +181,5 @@ runtime/
 !/test_connection.py
 !/.github/ISSUE_TEMPLATE/connection.md
 !/AGENTS.md
+!/app/diagnostics.py
+!/test_full_picture.py

@@ -1,7 +1,13 @@
 """Describe only accepted evidence and the posterior actually displayed."""
 
-from game_rules import CARDS, txt
+from game_rules import CARDS, txt, reveal_fields
+from profile_mode import ART
 from receipts import LABEL
+
+
+def outline_detail(entry):
+    count = len(entry.get("pictureMarks") or entry.get("marks") or ())
+    return (f"新增轮廓 {count} 件" if count else "未确认新增轮廓") + " · 默认版不按图标锁价"
 
 
 def money(n):
@@ -144,7 +150,11 @@ class Feedback:
                 applied = bool(count)
                 pending = bool(applied and target and count < target)
                 status = "部分计入" if pending else "已计入" if applied else "待核格盘"
-                if pictures and trusted:
+                if trusted and not ART and "p" in reveal_fields(k):
+                    detail = outline_detail({"marks": matches})
+                    status = "部分计入" if applied else "未确认新增"
+                    pending = applied
+                elif pictures and trusted:
                     from item_fingerprint import NAMES
                     named = sum("itemId" in t for t in items)
                     matches = [tile_label(t) + (" "+NAMES[t["itemId"]] if "itemId" in t else "")

@@ -96,6 +96,7 @@ class Analyzer:
                 if not self.enabled or not p or p[0]<=self.after or p[0]<=prev:continue
                 stamp,im,key=p;prev=stamp
                 if time.monotonic()-stamp>.65:continue
+                self.rounds.diagnostics.begin()
                 try:
                     stream=self.feed.current
                     if stream is not None and stream.settlement_observer is None:
@@ -108,7 +109,12 @@ class Analyzer:
                         recognition=getattr(reader,"recognition_cpu",0.)
                     self.stream.latency(time.monotonic()-stamp,recognition)
                 except Exception as exc:
+                    self.rounds.diagnostics.failed(exc)
                     failure(exc);x=status('重新核对画面','本帧无法识别，已撤回建议')
+                try:
+                    self.rounds.diagnostics.finish(self.rounds,x)
+                except Exception as exc:
+                    self.rounds.diagnostics.failed(exc)
                 if self.epoch==epoch and self.enabled:
                     self.result=(epoch,x,key,stamp)
                 # Background lobby detection is deliberately cheap.
@@ -174,7 +180,8 @@ class Viewer:
         # Build a separate report. status.json and the journal contain unrelated data.
         box=boxes(self.target) if self.target else None
         geometry=self.feed.geometry or {}
-        report=dict(schema=1,version=DISPLAY_VERSION,**identity(),windowsBuild=sys.getwindowsversion().build,
+        report=dict(schema=2,recognition=self.rounds.diagnostics.report(self.worker,self.feed.packet),
+                    version=DISPLAY_VERSION,**identity(),windowsBuild=sys.getwindowsversion().build,
                     target=bool(self.target),foreground=self.fore,paused=self.prefs['paused'],
                     capture=bool(self.feed.ctrl),frameReceived=self.feed.packet is not None,
                     client=box[2][2:] if box else None,frame=geometry.get('frame'),

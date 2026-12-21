@@ -354,10 +354,14 @@ class Identity:
         self.last_pixels=pixels
         self.pending=current
     def scan(self,im,now,confirmed=(),*,received=False,retry=()):
-        if not ART:return []
         if received:
             self.picture_until=now+3.0
         if not self.due(now,retry):return self.art
+        # Frames can validate the rim independently of any catalogue image.
+        if not ART:
+            self.last=now
+            self.boxes=artwork_boxes(im)
+            return []
         ts=artwork_boxes(im);self.boxes=ts
         framed=set()
         small=set();extra=set()

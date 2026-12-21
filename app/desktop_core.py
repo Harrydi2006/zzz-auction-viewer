@@ -2,6 +2,7 @@
 import json,time,threading
 import numpy as np
 from journal import Journal
+from diagnostics import Diagnostics
 
 def belongs(title,cls,exe):
     # Ignore similarly named browser pages, launchers, overlays and recorders.
@@ -119,6 +120,7 @@ def status(title,reason=''):
 
 class Rounds:
     def __init__(self,reader,folder=None,*,defer=False):
+        self.diagnostics=Diagnostics()
         self.defer=defer
         self.reader=reader;self.log=Journal(folder);self.active=False
         self.detected=None;self.candidate=None;self.last_seen=0;self.last_done=None;self.match=0
@@ -138,6 +140,7 @@ class Rounds:
                 stock=self.log.last_stock
                 label=f"{stock['known']}/{len(stock['items'])} 件 · {stock['reason']}"
                 self.last_done=dict(self.last_done,stockSummary=label,reason=self.last_done['reason']+' · '+label)
+        self.reader.diagnostic_stage="phase"
         phase=self.reader.stage(im);self.detected=phase
         if self.active and now-self.last_seen>60:self.close('idle')
         if not self.active:
@@ -163,8 +166,10 @@ class Rounds:
         try:
             x=self.reader.read(im)
         except Exception as exc:
+            self.diagnostics.failed(exc)
             self.reader.lastkey=None
             x=dict(status('正在重新读取','识别异常，已撤回旧建议。'),error=type(exc).__name__)
+        self.reader.diagnostic_stage="journal"
         if self.reader.paid_seen:self.zero=False
         x['ms']=round(1000*(time.monotonic()-now))
         if x['mode']=='done':

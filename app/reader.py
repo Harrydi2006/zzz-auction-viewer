@@ -1,5 +1,5 @@
 """Local-only display advice. Image archives are opt-in."""
-from profile_mode import LOCAL
+from profile_mode import LOCAL, ART
 import os,time,re
 from time import perf_counter, thread_time
 os.environ.setdefault('OMP_NUM_THREADS','1')
@@ -39,7 +39,7 @@ from outcome import opener,Inventory
 from stock import Collection
 from item_fingerprint import Identity, PictureReview, locate
 from recognition.countdown import Countdown
-from clue_feedback import Feedback
+from clue_feedback import Feedback, outline_detail
 from settlement import read_fields,FinalValue
 SPARSE = '符合当前线索的样本太少，暂停估价'
 
@@ -298,7 +298,9 @@ class Reader:
         self.audit['grid_refresh']=True
         self.refresh_pending=False
     cpu=thread_time()
+    self.diagnostic_stage="grid"
     self._prepare_grid(im,r,detected,ref,now)
+    self.diagnostic_stage="read"
     self.recognition_cpu=getattr(self,'recognition_cpu',0.)+thread_time()-cpu
     if hasattr(self,'timing'):self.timing[1]+=time.monotonic()-now
     from grid_archive import observed
@@ -408,7 +410,7 @@ class Reader:
     pulse_key=(key,tuple(sorted(self.facts.items())),self.ref)
     reliable=bool(self.current and self.room and not self.grid_disputed
                   and (self.hero!=2 or self.skill.closed=='CBA'[:r]))
-    if self.room and self.clue and 2001<=self.clue<=2005:
+    if ART and self.room and self.clue and 2001<=self.clue<=2006:
         self.pictures.capture((*epoch,self.clue),grid,now)
     if self.board_state.occlusion(grid,pulse_key,now,revealed=pulse and self.p is not None,
                                   reliable=reliable,audit=self.audit):
@@ -452,7 +454,8 @@ class Reader:
     # Keep a separate receipt record even after phase_base rolls over.
     receipt=(*epoch,self.clue)
     marks=[]
-    if verified and self.room and self.clue and receipt in self.book.entries and 2001<=self.clue<=2005:
+    if (verified and self.room and self.clue and receipt in self.book.entries
+        and (2001<=self.clue<=2006 or (not ART and self.clue in (14002,15003,16001)))):
         entry=self.book.entries[receipt]
         before={locate(t) for t in self.phase_base if t.get('w') and t.get('q')}
         fresh=[{f:t[f] for f in ('x','y','w','h','q')} for t in self.current
@@ -462,7 +465,7 @@ class Reader:
             marks=fresh
             entry['pictureMarks']=marks
             entry['count']=len(marks)
-    if verified and self.room and (marks or self.pictures.receipt):
+    if ART and verified and self.room and (marks or self.pictures.receipt):
         self.pictures.observe(self.identity,grid,now,self.current,receipt,marks,self.audit)
     items=self.reveal_info(self.current).get('reveal',{}).get('items',[]) if pulse and verified else ()
     if items and receipt in self.book.entries and CARDS[self.clue]['f']!=8:
@@ -551,6 +554,7 @@ class Reader:
         return False
     return True
  def update(self,im):
+    self.diagnostic_stage="valuation"
     closed=''
     if self.hero==2:
         tiles=self.current
@@ -808,7 +812,9 @@ class Reader:
     self.recognition_cpu=0.
     self.timing=[0.,0.]
     begin=perf_counter()
+    self.diagnostic_stage="read"
     raw=self._read(im)
+    self.diagnostic_stage="display"
     if self.phase=='history' and raw.get('mode')=='read':
         # The drawer covers the wallet, right edge and bidding controls.
         return raw
@@ -1016,6 +1022,9 @@ class Reader:
                     view['reason']=f"图鉴核对 · 样本均为 {n} 件，合计 {total:,} 币"
             elif self.issue:view['reason']=self.issue
             elif CARDS[k]['f']==8:view['reason']='已读到线索类型，数值待确认'
+            elif not ART and 'p' in reveal_fields(k):
+                entry=self.book.entries.get(('pub',r,k),{})
+                view['reason']=outline_detail(entry)
             elif reveal and reveal['id']==k:
                 n=len(reveal['items']);target=reveal['expected']
                 categories=Counter(t['c'] for t in reveal['items'] if t.get('c'))
@@ -1097,7 +1106,7 @@ class Reader:
     previous=self.last_menu
     if previous and previous[:2]==(r,labels) and fee is not None and fee-previous[2]==self.rules.buy_price:
         lost=[j for j,c in enumerate(offers) if not c.get('price')]
-        if len(lost)==1 and labels[lost[0]] in range(2001,2006):
+        if ART and len(lost)==1 and labels[lost[0]] in range(2001,2007):
             self.late_grid=None
             self.late_picture=(r,labels[lost[0]],lost[0],fee,previous[3],now)
     if (fee is not None and len(labels)==3 and all(labels) and
@@ -1457,8 +1466,11 @@ class Reader:
             if reveal and reveal['id']==obtained and reveal['expected']:
                 n=len(reveal['items']);target=reveal['expected']
                 detail=f'确认新增 {n}/{target} 件 · '+('已计入格盘' if n>=target else '正在核对其余标记')
-            pictures=self.book.entries.get((phase,r,obtained),{}).get('pictureMarks')
-            if pictures:
+            entry=self.book.entries.get((phase,r,obtained),{})
+            pictures=entry.get('pictureMarks')
+            if not ART and 'p' in reveal_fields(obtained):
+                detail=outline_detail(entry)
+            elif pictures:
                 named=sum(locate(t) in self.identity.locked for t in pictures)
                 target=CARDS[obtained]['args'][1]
                 detail=f'轮廓 {len(pictures)}/{target} · 物品 {named}/{target}'
