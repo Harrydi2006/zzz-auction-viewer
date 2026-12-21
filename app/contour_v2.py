@@ -212,6 +212,7 @@ class Decoder:
             except (RuntimeError,AttributeError,OSError):pass
 
     def disable_cuda(self,exc):
+        self.used=False
         self.cuda_error=self.diagnostic(exc)
         self.close()
 

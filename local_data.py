@@ -56,7 +56,7 @@ def catalogue(path):
             items.append([r["rarityLabel"], r["category"], w, h, r["price"]])
         names.append(f"物品{i + 1:03}")
     if hashlib.sha256(encode(items)).hexdigest() != SIGNATURE:
-        raise ValueError("图鉴的品质、品类、宽高、价格或排列顺序与 v139 不符")
+        raise ValueError("图鉴的品质、品类、宽高、价格或排列顺序与 v140 不符")
     return items, names
 
 

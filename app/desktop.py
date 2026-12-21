@@ -54,6 +54,7 @@ class Analyzer:
         # layout search is running. Keep the interpreter handoff short.
         sys.setswitchinterval(min(.001,sys.getswitchinterval()))
         self.feed=feed;self.result=None;self.prefs=prefs;self.epoch=0
+        self.vision_ready=False
         self.running=True;self.enabled=False;self.reset_at=0;self.reason='shutdown'
         self.rounds=Rounds(Reader(),folder,defer=True)
         self.rounds.log.monitor = os.getenv("AUCTION_PERF_LOG", "0") != "0"
@@ -86,6 +87,7 @@ class Analyzer:
         prev=0;handled=0
         try:
             decoder.enable_cuda()
+            self.vision_ready=True
             while self.running:
                 self.feed.event.wait(.35);self.feed.event.clear()
                 epoch=self.epoch
@@ -352,7 +354,8 @@ class Viewer:
                 loc=(x+(w-W)//2 if box else x+w-W,y,W,H,s)
             if self.strip.menu:
                 preview=LABELS[tuple(NOTES)[self.demo%len(NOTES)]]
-                self.strip.menu=(dict(self.prefs,preview=preview),self.rounds.active,self.rounds.reader.remielle)
+                self.strip.menu=(dict(self.prefs,preview=preview),self.rounds.active,self.rounds.reader.remielle,
+                                 decoder.status() if self.worker.vision_ready else None)
             self.strip.place(loc,work,bool(box) or viewing or now<self.force_until,self.prefs['alpha'])
             if compact:
                 label=('助手 · 已暂停' if self.prefs['paused'] else '等待《绝区零》' if not self.target else

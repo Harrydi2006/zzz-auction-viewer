@@ -180,3 +180,4 @@ runtime/
 !/LICENSE
 !/test_connection.py
 !/.github/ISSUE_TEMPLATE/connection.md
+!/test_runtime_label.py

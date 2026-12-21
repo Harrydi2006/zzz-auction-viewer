@@ -936,23 +936,39 @@ class HUD(Paint):
             b=f"中位 {wan(old[2])} → {wan(new[2])}   80% 区间 {wan(old[0])}–{wan(old[3])} → {wan(new[0])}–{wan(new[3])}"
         self.txt(18,256,a,13.5,WHITE,'bold',595)
         self.txt(18,281,b,13,ASH,'bold',595)
-    def settings(self,prefs,active,opponent):
+    def settings(self,prefs,active,opponent,vision=None):
+        label=grid_runtime_label(vision)
+        self.txt(19,144,'格盘识别',13,WHITE)
+        self.txt(91,144,label,13,AQUA if label.startswith('GPU') else YELLOW,'bold',377)
+        self.txt(501,144,'估值采样',13,WHITE)
+        self.txt(610,144,'CPU',13,YELLOW,'bold',46,'r')
         rows=[('小窗不透明度','alpha',[(75,'75%'),(90,'90%'),(100,'100%')]),
               ('角色识别','role',[('auto','自动'),('miyabi','星见雅'),('general','通用')]),
               ('下一轮概率','reach',[('auto','自动'),('50','50%'),('80','80%'),('95','95%')])]
         if active:rows.append(('对手有蕾米埃尔','opponent',[(None,'未确认'),(True,'有'),(False,'没有')]))
         for j,(label,k,items) in enumerate(rows):
-            y=136+31*j
+            y=158+26*j
             self.txt(19,y+12,label,13,WHITE,'bold',179)
             for i,(val,txt) in enumerate(items):
                 width=396/len(items)
-                self.button(219+width*i,y,width-6,('choose',k,val),txt,'',val==(opponent if k=='opponent' else prefs[k]),25)
+                self.button(219+width*i,y,width-6,('choose',k,val),txt,'',val==(opponent if k=='opponent' else prefs[k]),23)
         self.button(16,263,158,'clear','清空本局并重新识别','',False,27,True)
         self.button(408,263,105,'diagnose','导出诊断','',False,27)
         self.button(520,263,95,'prefs','完成','tick',True,27)
         sound=prefs.get('sound',True)
         self.button(181,263,88,'sound','提示音  '+('开' if sound else '关'),'',sound,27)
         self.button(276,263,125,'preview','试听 · '+prefs.get('preview','选购'),'',False,27)
+
+def grid_runtime_label(vision):
+    if not vision:return '检测中…'
+    if vision.get('model')=='legacy-v28':return 'CPU · 备用模型'
+    if vision.get('runtime')=='cuda':
+        label='GPU · '+(vision.get('device') or 'CUDA')
+    elif vision.get('runtime')=='numpy-cpu':
+        label='CPU · CUDA 不可用' if vision.get('cudaError') else 'CPU'
+    else:return '待确认'
+    if vision.get('error'):return label+' · 识别异常'
+    return label+(' · 已识别' if vision.get('used') else ' · 待识别')
 
 def packing_label(g):
     if not g or 'knownA' not in g:return ''
