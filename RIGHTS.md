@@ -14,7 +14,7 @@
 
 ## 代码许可范围
 
-本仓库中 LH0310 有权授权的自研程序代码及其对应的编译产物采用 [MIT + NO CLAUDE License（MITNC-1.0）](LICENSE)，包括 v136 和 v138 发布包中的相应代码。许可标识为 `LicenseRef-MITNC-1.0`。文本取自[上游模板](https://github.com/the-shop/mitnc)，仅替换版权署名。
+本仓库中 LH0310 有权授权的自研程序代码及其对应的编译产物采用 [MIT + NO CLAUDE License（MITNC-1.0）](LICENSE)，包括 v136、v138 和 v139 发布包中的相应代码。许可标识为 `LicenseRef-MITNC-1.0`。文本取自[上游模板](https://github.com/the-shop/mitnc)，仅替换版权署名。
 
 除第 2 条列出的排除主体外，使用者可以依许可修改、商用和分发代码。分发时请附上完整 LICENSE，衍生作品须保留第 2 条的限制。独立用户为自身、与 Anthropic 无关的目的选择工具时，适用第 2(c) 条。具体条件以英文许可原文为准。
 
