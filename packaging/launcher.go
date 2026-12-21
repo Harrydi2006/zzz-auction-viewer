@@ -106,7 +106,7 @@ func mainTask() error {
 	hash := sha256.New()
 	hash.Write(runtimeData)
 	hash.Write(viewerData)
-	dest := filepath.Join(parent, fmt.Sprintf("v140-%x", hash.Sum(nil)[:8]))
+	dest := filepath.Join(parent, fmt.Sprintf("v139-%x", hash.Sum(nil)[:8]))
 	if _, err = os.Stat(filepath.Join(dest, "ready")); os.IsNotExist(err) {
 		temp, err := os.MkdirTemp(parent, "setup-")
 		if err != nil {
@@ -128,7 +128,7 @@ func mainTask() error {
 		if err = run(temp, "check.py"); err != nil {
 			return err
 		}
-		if err = os.WriteFile(filepath.Join(temp, "ready"), []byte("v140"), 0600); err != nil {
+		if err = os.WriteFile(filepath.Join(temp, "ready"), []byte("v139"), 0600); err != nil {
 			return err
 		}
 		if err = installVerified(temp, dest); err != nil {

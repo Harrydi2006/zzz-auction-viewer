@@ -1,10 +1,10 @@
-# 拍卖大亨实时看屏助手 · v140
+# 拍卖大亨实时看屏助手 · v139
 
 自研代码采用 [MIT + NO CLAUDE（MITNC-1.0）](LICENSE)，排除 Anthropic 等指定主体。模型、数据和第三方组件另见[授权范围](RIGHTS.md#代码许可范围)。
 
 玩《绝区零》拍卖大亨时，在小窗里看**哪张线索值得买、箱子大概值多少、竞价到哪儿该停**。支持大众场、新贵场和富豪场。助手只读取游戏窗口画面，所有操作都由你在游戏里完成。
 
-**[下载 Windows 10 / 11 x64 离线版](https://github.com/LH0310/zzz-auction-viewer/releases/download/v140/AuctionViewer-v140-win-x64.exe)** · [发布页](https://github.com/LH0310/zzz-auction-viewer/releases/tag/v140) · [校验文件](https://github.com/LH0310/zzz-auction-viewer/releases/download/v140/SHA256SUMS)
+**[下载 Windows 10 / 11 x64 离线版](https://github.com/LH0310/zzz-auction-viewer/releases/download/v139/AuctionViewer-v139-win-x64.exe)** · [发布页](https://github.com/LH0310/zzz-auction-viewer/releases/tag/v139) · [校验文件](https://github.com/LH0310/zzz-auction-viewer/releases/download/v139/SHA256SUMS)
 
 > 非官方工具，未获得游戏运营方明确授权。即使只看屏、手动操作，也存在账号处罚风险。请先阅读[授权说明](RIGHTS.md)，仅在获准的环境中使用。
 
@@ -17,15 +17,6 @@
 3. **切回游戏，进入拍卖大亨**。建议使用 16∶9 无边框窗口。看到小窗显示场次、角色和轮次后，先和游戏画面核对，再参考建议。
 
 遇到连接问题？[查看如何导出诊断并提 Issue](#connection-help)
-
-## 怎么看有没有用显卡
-
-点小窗的 **设置**，收起时先点 **展开**。看设置区第一行，进入拍卖后再核对一次。
-
-![设置中的格盘识别和估值采样示例](docs/images/settings.png)
-
-- **格盘识别** 显示 GPU、显卡型号和「已识别」时，说明本次启动后已用显卡识别过格盘。「待识别」表示还没完成首次识别。CUDA 自检失败或运行出错时会自动切回 CPU。
-- **估值采样** 使用 CPU 做候选采样和估价。即使格盘识别使用 GPU，CPU 功耗也可能升高。这一行显示计算分工，不显示实时占用率。
 
 ## 一局怎么看
 
@@ -74,7 +65,7 @@
 
 - **挡住游戏了**。拖动小窗空白处换位置。
 - **想回看上一局**。点「详情」打开本机回看页。点「×」退出助手。
-- **一直显示「正在连接窗口」**。v140 会自动尝试兼容的捕获方式。请把游戏切到 16∶9 窗口或无边框模式，保持游戏在前台，等 15 秒。仍然连不上时，[导出诊断并提 Issue](#connection-help)。无需清空本局。
+- **一直显示「正在连接窗口」**。v139 会自动尝试兼容的捕获方式。请把游戏切到 16∶9 窗口或无边框模式，保持游戏在前台，等 15 秒。仍然连不上时，[导出诊断并提 Issue](#connection-help)。无需清空本局。
 - **一直显示「等待《绝区零》」**。确认游戏已打开并切回游戏窗口。显示「已连接 · 未见拍卖面板」时，说明已找到游戏，等拍卖面板出现即可。
 - **角色对不上**。打开「设置」调整角色识别。只有需要重置整局时，才点「清空本局并重新识别」。
 
@@ -90,7 +81,7 @@
 
 ![设置面板底部，导出诊断在完成左侧](docs/images/settings.png)
 
-没有「导出诊断」按钮时，请先退出旧版，下载本页顶部的 v140。若无法打开小窗，可直接在 Issue 里写明助手版本、报错和复现步骤，按 Win+R 输入 `winver` 查看并补充 Windows 内部版本号。
+没有「导出诊断」按钮时，请先退出旧版，下载本页顶部的 v139。若无法打开小窗，可直接在 Issue 里写明助手版本、报错和复现步骤，按 Win+R 输入 `winver` 查看并补充 Windows 内部版本号。
 
 <details>
 <summary>公开版能识别什么？会保存截图吗？</summary>
@@ -107,10 +98,10 @@
 在下载目录打开命令提示符，运行以下命令，将输出与发布页的 `SHA256SUMS` 逐位核对。摘要可以检查文件是否发生变化，无法确认发布者身份。
 
 ```bat
-certutil -hashfile AuctionViewer-v140-win-x64.exe SHA256
+certutil -hashfile AuctionViewer-v139-win-x64.exe SHA256
 ```
 
-- 只做离线自检可运行 `AuctionViewer-v140-win-x64.exe --check`。
+- 只做离线自检可运行 `AuctionViewer-v139-win-x64.exe --check`。
 - 卸载时关闭小窗，删除 EXE 和 `%LOCALAPPDATA%\AuctionViewerReleases` 下对应的版本目录。设置、历史记录和学习数据按[隐私说明](PRIVACY.md)另行处理。
 - 第三方依赖和许可见[构建说明](packaging/README.md)。
 
@@ -144,7 +135,7 @@ python -m venv .venv
 <details>
 <summary>可选的本地图鉴导入</summary>
 
-仅使用自己有权使用的输入。可在首次安装前放入同版本的专用资源 ZIP，或兼容的图鉴 ZIP。安装程序按顺序检查 AuctionViewer-v140-Resources-PRIVATE.zip、AuctionViewer-v140-Windows-PRIVATE.zip、auction-catalog.json、zzz-auction-main.zip，否则直接使用模型内的数值字段。安装器不会执行 ZIP 内脚本。完成安装后优先复用已校验的资源。
+仅使用自己有权使用的输入。可在首次安装前放入同版本的专用资源 ZIP，或兼容的图鉴 ZIP。安装程序按顺序检查 AuctionViewer-v139-Resources-PRIVATE.zip、AuctionViewer-v139-Windows-PRIVATE.zip、auction-catalog.json、zzz-auction-main.zip，否则直接使用模型内的数值字段。安装器不会执行 ZIP 内脚本。完成安装后优先复用已校验的资源。
 
 图鉴 ZIP 只应含一份 auction-catalog.json，图标放在该文件旁的 items/ 或 android/app/src/main/assets/img/items/，按图鉴顺序命名为 0.webp 到 354.webp。模型核对 355 件物品的品质、品类、尺寸和价格的顺序。不会保留图鉴原文、描述或外部链接。带图标时本机生成四组匹配特征，该路径未验证真实图标准确率。详见[来源及使用范围](RIGHTS.md)。
 
