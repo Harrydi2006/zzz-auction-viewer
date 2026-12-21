@@ -145,6 +145,7 @@
 !/requirements.txt
 !/rust/kernels.rs
 !/rust/residual.rs
+!/test_pooled_evidence.py
 !/test_residual_prices.py
 .venv/
 __pycache__/

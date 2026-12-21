@@ -366,7 +366,7 @@ class Bank:
                 sampled, draws = redraw(pressure, conditioned.ids, at, tiles, facts, seed)
                 if draws:
                     conditioned = Bank(sampled, room=self.room)
-            post=conditioned.evaluate(tiles,plan,weight)
+            post = conditioned.evaluate(tiles, plan, weight, log_partition=proposal.get("logPartition"))
             if post and draws:
                 post["pressureDraws"] = draws
             if post:plan.describe(post,method)
@@ -450,7 +450,7 @@ class Bank:
             return post
         return self.evaluate(tiles, Plan(facts), weights)
 
-    def evaluate(self,tiles,plan,weights=None):
+    def evaluate(self, tiles, plan, weights=None, *, log_partition=None):
         facts=plan.facts
         valid = np.ones(len(self.total), bool)
         w = np.ones(len(valid)) if weights is None else weights.copy()
@@ -487,9 +487,10 @@ class Bank:
         floor=max([floor]+[facts[k] for k in (8401,8402) if k in facts])
         valid &= v >= floor
         w *= valid
-        if w.sum() <= 0:
+        valid_mass = float(w.sum())
+        if valid_mass <= 0:
             return None
-        w /= w.sum()
+        w /= valid_mass
         ix = v.argsort()
         cdf = w[ix].cumsum()
         quant = [int(v[ix[np.searchsorted(cdf, q)]]) for q in (0.1, 0.25, 0.5, 0.9)]
@@ -505,6 +506,12 @@ class Bank:
             seen=set(facts),
             provenHighest=proven_highest(facts, tiles),
         )
+        if log_partition is not None:
+            # Each layout has twelve price replicas. Include hard rejections
+            # in its mass, before the learned within-batch calibration.
+            z = log_partition + np.log(valid_mass / 12)
+            if np.isfinite(z):
+                result["logEvidence"] = float(z)
         if weights is None and hasattr(self, "item_log_ratio"):
             from valuation.posterior import reweight
 

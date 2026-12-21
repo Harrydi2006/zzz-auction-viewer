@@ -18,7 +18,7 @@ PAIRS = tuple((s, p) for p in range(120) for s in range(256))
 def generate(
     population, rng, label, mix, transitions, pivot, deferred, shape, compact=False
 ):
-    fn = getattr(kernels.lib, "particle_layout", None)
+    fn = getattr(kernels.lib, "particle_layout_mass", None)
     if not kernels.enabled() or fn is None or type(rng) is not Random:
         return None
     ver, words, gauss = rng.getstate()
@@ -51,7 +51,7 @@ def generate(
     rows[0, :, 2:4].view(np.float64).fill(1.0)
     memo = np.zeros((65536, 3), np.uint64)
     seen = np.zeros((65536, 2), np.uint64)
-    stats = np.zeros(3, np.uint64)
+    stats = np.zeros(4, np.uint64)
     errors = []
 
     @CHECK
@@ -83,7 +83,8 @@ def generate(
     rng.setstate((ver, tuple(state.tolist()), gauss))
     if count <= 0:
         raise Budget
-    side, resets, nodes = stats.tolist()
+    side, resets, nodes = stats[:3].tolist()
+    normalizer = float(stats.view(np.float64)[3])
     if compact:
         # Neutral tilings carry no price pivot. Preserve the original
         # two-byte (shape, position) representation until grade assignment.
@@ -98,7 +99,7 @@ def generate(
             offset = i * stride + start
             path = bytes(raw[offset : offset + 2 * length])
             result.append((0, path, weights[i], 0, 1.0))
-        return result, resets, nodes
+        return result, resets, nodes, normalizer
     result = []
     for row in rows[side, :count]:
         w, factor = row[2:4].view(np.float64).tolist()
@@ -106,4 +107,4 @@ def generate(
             map(PAIRS.__getitem__, row[6:].view(np.uint16)[: int(row[4])].tolist())
         )
         result.append((0, path, w, int(row[5]), factor))
-    return result, resets, nodes
+    return result, resets, nodes, normalizer

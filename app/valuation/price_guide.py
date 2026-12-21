@@ -11,7 +11,7 @@ from __future__ import annotations
 from valuation.work import checkpoint
 from bisect import bisect_right
 from collections import defaultdict
-from math import comb
+from math import comb, log
 from functools import lru_cache
 
 import numpy as np
@@ -224,8 +224,9 @@ class Particles:
         native = generate(population, rng, label, mix, transitions, pivot, deferred, shape,
                           compact and price is None)
         if native is not None:
-            population, resets, nodes = native
+            population, resets, nodes, normalizer = native
         else:
+            normalizer = 1.0
             resets = 0
             for stop in range(24, 121, 24):
                 updated = []
@@ -256,6 +257,7 @@ class Particles:
                 if not wsum:
                     raise Budget
                 if stop < 120 and wsum * wsum < 0.55 * n * sq:
+                    normalizer *= wsum / n
                     resets += 1
                     population = []
                     u = rng.random() * wsum / n
@@ -281,6 +283,11 @@ class Particles:
             )
             root[key] += weight
             bins[key].append((root[key], path))
+        # The end-mask proposal and all particle resets divide out constants.
+        # Retain them for comparisons with other runs of this same request.
+        if not normalizer > 0 or not np.isfinite(normalizer):
+            raise Budget
+        self.log_scale = log(mass) + log(normalizer) - log(n)
         self.rounds = resets
         self.npaths = len({p for a in bins.values() for w, p in a})
         self.nodes = range(nodes)

@@ -23,9 +23,53 @@ def estimate_deltas(values):
     return mean,error
 
 
+def quote_weights(results):
+    """Relative weights within one route, renormalized for each offered card."""
+    from math import exp
+    logs = [(m or {}).get("_logEvidence") for _, _, m in results]
+    if all(x is None for x in logs):
+        return None
+    if any(x is None for x in logs):
+        raise ValueError("incompatible quote evidence")
+    peak = max(logs)
+    return [exp(max(-300., x - peak)) for x in logs]
+
+
+def quote_stats(results, values=None):
+    if values is None:
+        values = paired_values(results)
+    weights = quote_weights(results)
+    if weights is None:
+        return estimate_deltas(values)
+    total = sum(weights)
+    mean = sum(w*v for w,v in zip(weights,values)) / total
+    # Independent-batch error of a ratio of sums. Equal weights recover
+    # the ordinary batch SE, including the sample-size correction.
+    n = len(weights)
+    if n == 1:
+        return mean, None
+    scatter = sum((w*(v-mean))**2 for w,v in zip(weights,values))
+    return mean, (scatter*n/(n-1))**.5 / total
+
+
+def quote_batch(batch, z):
+    if z is None:
+        return batch
+    return {k:(v, why, dict(meta or {}, _logEvidence=z))
+            for k,(v,why,meta) in batch.items()}
+
+
 def paired_values(results):
     raw=[(p or {}).get("pairedDelta",v) for v,_,p in results]
     caps=[(p or {}).get("_capTable") for _,_,p in results]
+    def train_side(data, mask):
+        weights = quote_weights(results)
+        if weights is None:
+            return data[mask].sum(0)
+        import numpy as np
+        scale = np.asarray(weights)[mask]
+        scale /= scale.mean()
+        return (data[mask] * scale[:, None, None]).sum(0)
     if len(raw)>=4 and all(caps):
         import numpy as np
         from decision.clue_value import cap_row
@@ -34,7 +78,7 @@ def paired_values(results):
         fold=np.arange(len(raw))%4
         delta=np.array(raw,float)
         for f in range(4):
-            train=data[fold!=f].sum(0)
+            train=train_side(data, fold!=f)
             mass,amount=train[:2]
             mean=amount.sum()/mass.sum()
             child=np.divide(amount,mass,out=np.full_like(amount,mean),where=mass>1.e-10)
@@ -55,7 +99,7 @@ def paired_values(results):
     for stage in tables[0]:
         data=np.stack([t[stage] for t in tables])
         for f in range(4):
-            train=data[fold!=f].sum(0)
+            train=train_side(data, fold!=f)
             base=train.sum(1).argmax()
             pick=train.argmax(0)
             pick[~train.any(0)]=base
@@ -78,17 +122,19 @@ def purchase_snapshot(base, menu, batches):
             alternative = [b[simple] for b in batches
                            if simple in menu[1] and simple in b and b[simple][1] != SPARSE_QUOTE]
             if not alternative:
-                alternative = [(v, why, m["_withoutOutline"]) for v,why,m in results]
-            if estimate_deltas(paired_values(alternative))[0] > estimate_deltas(paired_values(results))[0]:
+                alternative = [(v, why, dict(m["_withoutOutline"], _logEvidence=m.get("_logEvidence")))
+                               for v,why,m in results]
+            if quote_stats(alternative)[0] > quote_stats(results)[0]:
                 results = alternative
                 ignored = True
         values = paired_values(results)
-        mean,se = estimate_deltas(values)
+        mean,se = quote_stats(results, values)
         _,why,precision = min(results,key=lambda x:abs((x[2] or {}).get("pairedDelta",x[0])-mean))
         precision = dict(precision or {})
         precision.pop("_withoutOutline",None)
         if ignored:
             precision["ignoredOutline"] = True
+        precision.pop("_logEvidence",None)
         precision.pop("pairedDelta",None)
         precision.pop("_rushDelta",None)
         precision.pop("_countPolicy",None)
@@ -96,15 +142,16 @@ def purchase_snapshot(base, menu, batches):
         # Keep per-seed scenarios internal. A representative path is not
         # the published value. Aggregate each ending before displaying it.
         if precision.get("endings"):
-            samples=[m["endings"] for _,_,m in results if m and m.get("endings")]
+            samples=[(m["endings"],w) for (_,_,m),w in
+                     zip(results,quote_weights(results) or [1.]*len(results)) if m and m.get("endings")]
             endings=[]
             for j,part in enumerate(precision["endings"]):
-                same=[a[j] for a in samples if j<len(a) and a[j]["end"]==part["end"]]
+                same=[(a[j],w) for a,w in samples if j<len(a) and a[j]["end"]==part["end"]]
                 if not same:
                     continue
-                ends=sum(a["delta"] for a in same)/len(same)
+                ends=sum(a["delta"]*w for a,w in same)/sum(w for _,w in same)
                 if j==0 and part["probability"] and all(m and m.get("_capTable") for _,_,m in results):
-                    raw=sum(m["pairedDelta"] for _,_,m in results)/len(results)
+                    raw=quote_stats(results,[m["pairedDelta"] for _,_,m in results])[0]
                     ends+=(mean-raw)/part["probability"]
                 endings.append(dict(end=part["end"],probability=part["probability"],
                                     delta=round(ends),batches=len(same)))
@@ -115,7 +162,7 @@ def purchase_snapshot(base, menu, batches):
         # already cross-fitted scores would leak the other block's policy.
         if len(results)>=8:
             mid=len(results)//2
-            precision["blockMeans"]=[round(estimate_deltas(paired_values(block))[0],2)
+            precision["blockMeans"]=[round(quote_stats(block)[0],2)
                                      for block in (results[:mid],results[mid:])]
         precision.update(meanDelta=round(mean,2),batchSE=None if se is None else round(se,2),
                          batches=len(values))
@@ -133,6 +180,9 @@ def priority_card(menu, aggregate, fees):
         values=aggregate[k][3]
         if len(values)<3:return None
         mean,se=estimate_deltas(values)
+        info=aggregate[k][2] or {}
+        if info.get("batchSE") is not None:
+            mean,se=info.get("meanDelta",mean),info["batchSE"]
         blocks=(aggregate[k][2] or {}).get("blockMeans",[])
         if blocks:
             se=max(se,abs(blocks[0]-blocks[1])/2)
@@ -447,7 +497,7 @@ class Refinement:
                     if menu:
                         from box_stream import signature
                         batches=groups.setdefault(signature(deep),[])
-                    batches.append(batch)
+                    batches.append(quote_batch(batch, deep.get("logEvidence")))
                     if base is None:
                         interim = self.recovered
                         if interim and interim[0] is ticket:

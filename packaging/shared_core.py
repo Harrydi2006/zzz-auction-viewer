@@ -10,12 +10,13 @@ ROOT = Path(__file__).resolve().parents[1]
 LOCK = "packaging/shared_core.json"
 GROUPS = ("app/valuation/", "app/recognition/", "rust/")
 FIXED = """adaptive box_stream contour_cuda contour_v2 game_rules grid_geometry infer
-refine decision/clue_value decision/information selection_evidence perf_log sampling_panel worker_schedule""".split()
+peer refine decision/clue_value decision/information selection_evidence perf_log sampling_panel worker_schedule""".split()
 MAP = {f"app/{name}.py": f"app/{name}.py" for name in FIXED}
 MAP.update({"app/valuation/auction_cpu.dll": "trained/auction_cpu.dll",
             "app/whole/vectors.npz": "trained/vectors.npz",
             "tests/test_complete_reveals.py": "test_complete_reveals.py",
             "tests/test_rush_resume.py": "test_rush_resume.py",
+            "tests/test_pooled_evidence.py": "test_pooled_evidence.py",
             "tests/test_residual_prices.py": "test_residual_prices.py",
             "tests/test_adaptive.py": "test_adaptive.py",
             "tests/test_evidence_equivalence.py": "test_evidence_equivalence.py",

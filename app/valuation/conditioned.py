@@ -11,7 +11,7 @@ from __future__ import annotations
 from valuation.work import checkpoint
 from collections import defaultdict
 from functools import lru_cache
-from math import comb, prod
+from math import comb, log, prod
 from random import Random
 
 import numpy as np
@@ -586,6 +586,35 @@ class Grades:
         return counts, weights
 
 
+def sparse_mean(scope):
+    """A single item cannot yield this displayed mean on the price lattice."""
+    return scope.goal(1) is None
+
+
+def stratify_counts(choices, proposal, n):
+    """Allocate one systematic draw per feasible denominator when possible.
+
+    Keep the original relative probabilities within a count. The importance
+    ratio below compensates for this proposal, including its guaranteed part.
+    """
+    groups = defaultdict(list)
+    for i, (_, sig, _, _) in enumerate(choices):
+        groups[len(sig)].append(i)
+    if len(groups) < 2 or n < len(groups):
+        return proposal
+    # The systematic sample needs each count's interval to be contiguous.
+    order = [i for group in groups.values() for i in group]
+    choices[:] = [choices[i] for i in order]
+    p = proposal[order]
+    quota = np.empty_like(p)
+    offset = 0
+    for group in groups.values():
+        end = offset + len(group)
+        quota[offset:end] = normalized(p[offset:end])
+        offset = end
+    return normalized((n-len(groups))*p + quota)
+
+
 def propose(
     layout,
     scope,
@@ -653,16 +682,20 @@ def propose(
         for d in domains
     ]
     prefix = None
+    # Only like-for-like size-mean proposals share a partition estimate.
+    # Coupled pivot solvers have their own selection probabilities.
+    comparable = not others and scope.mean and sum(
+        scope.goal(k) is not None for k in range(1, 120 // focus + 1)
+    ) > 1
     # The prefix integrates pivot prices before it knows which markers
     # they cover. Discount the unrestricted pivot on marked cells during
     # proposal only. Restore the exact likelihood when the cells are known.
     marked_pivot = .03 if others and required and not grade_area else 1.
-    if not wide or (
-        getattr(layout, "count_strata", False)
-        and getattr(layout, "wide", False)
-        and focus == 1
-        and small_frontier(free)
-    ):
+    # Check all denominators on tractable single-cell boards, even when
+    # the same fractional mean can arise from very different item counts.
+    sparse = comparable and sparse_mean(scope)
+    enumerate_counts = sparse or (getattr(layout, "count_strata", False) and getattr(layout, "wide", False))
+    if not wide or (enumerate_counts and focus == 1 and small_frontier(free)):
         try:
             prefix = (
                 Prefix(layout, free, focus, mix, size, anchors=label, required=required, marked_pivot=marked_pivot)
@@ -777,6 +810,13 @@ def propose(
             proposal,
             (label, price, marked_pivot) if required else None,
         )
+    stratified = False
+    if comparable:
+        selected = stratify_counts(choices, proposal_prob, n)
+        if selected is not proposal_prob:
+            stratified = True
+            proposal_prob = selected
+            prob = normalized(np.array([c[-1] for c in choices]))
     cdf = proposal_prob.cumsum()
     cdf[-1] = 1.0
     indices = np.searchsorted(cdf, (np.arange(n) + rng.random()) / n, side="right")
@@ -900,11 +940,18 @@ def propose(
             weights.append(weight)
     if not paths:
         raise Budget
+    if comparable:
+        # The number of proposed paths, not the number surviving rejection,
+        # is the denominator. Price replicas are accounted for in Bank.
+        proposal["logPartition"] = (
+            getattr(prefix, "log_scale", 0.) + log(sum(c[-1] for c in choices)) - log(n)
+        )
     proposal.update(
         ordered=True,
         prepaid=None if deferred else scope,
         sizeGuide={
             "area": focus,
+            "stratified": stratified,
             "sampler": "smc" if hasattr(prefix, "rounds") else "dp",
             "resamples": getattr(prefix, "rounds", 0),
             "drawnShapes": getattr(prefix, "npaths", None),

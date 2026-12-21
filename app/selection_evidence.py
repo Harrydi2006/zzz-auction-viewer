@@ -111,6 +111,38 @@ def random_receipts(tiles, receipts):
     )
 
 
+def _members(tiles):
+    """Retain confirmed anchors and partial clues across the round boundary."""
+    result = defaultdict(list)
+    for t in tiles:
+        if t.get("c") in CATS:
+            # Unlocated markers and regions cannot certify a transition.
+            if t.get("region") or t.get("x") is None or t.get("y") is None:
+                result[t["c"]].append(None)
+                continue
+            w = t.get("w") if t.get("h") and not t.get("dashed") else None
+            result[t["c"]].append((t["x"], t["y"], w, t.get("h") if w else None, t.get("q")))
+    return result
+
+
+def _completed(old, group):
+    """Require an actual gain and a compatible, distinct match for each old item."""
+    if not old or None in old or len(old) > len(group):
+        return False
+    used = set()
+    for x, y, w, h, q in old:
+        for j, (u, v, a, b, grade) in enumerate(group):
+            if not (u <= x < u+a and v <= y < v+b):
+                continue
+            if j in used or (q and q != grade) or (w and (x,y,w,h) != (u,v,a,b)):
+                return False
+            used.add(j)
+            break
+        else:
+            return False
+    return len(old) < len(group) or any(not w or not q for _, _, w, _, q in old)
+
+
 class SkillReveals:
     """Per-match evidence. Never equate a category icon with a complete reveal.
 
@@ -124,6 +156,9 @@ class SkillReveals:
         self.last_read = None
         self.seen = set()
         self.previous = set()
+        self.members = {}
+        self.before = {}
+        self.used = set()
         self.proved = {}
         self.listed = set()
         self.review = {}
@@ -165,8 +200,11 @@ class SkillReveals:
             self.blocked = rd != self.round + 1
             self.round = rd
             self.previous = self.seen.copy()
+            self.before, self.members = self.members, {}
             self.pending = None
         now = complete_groups(tiles)
+        if fresh:
+            self.members.update(_members(tiles))
         self.seen.update(t["c"] for t in tiles if t.get("c") in CATS)
         for c, group in tuple(self.proved.items()):
             if now.get(c) != group:
@@ -183,7 +221,14 @@ class SkillReveals:
                     self.proved[cat] = group
                 else:
                     self.review[cat] = group
+        self.used.update(self.proved)
         new = self.seen - self.previous
+        # A random clue can name the category one or two rounds before Ye
+        # completes it. Compare the last reliable previous-round shapes,
+        # never the first transient frame from this same purchase window.
+        if rd > 1 and not self.blocked and raw is not None:
+            new.update(c for c, group in now.items()
+                       if c not in self.used and _completed(self.before.get(c), group))
         if (
             rd > 3
             or phase != "buy"
@@ -192,6 +237,8 @@ class SkillReveals:
             or any(p == "buy" and r == rd for p, r, _ in receipts)
         ):
             self.blocked = True
+        if fresh and not new:
+            self.pending = None
         if not self.blocked and fresh and len(new) == 1:
             cat = next(iter(new))
             group = now.get(cat)
@@ -201,6 +248,7 @@ class SkillReveals:
                 self.pending = None
             elif self.pending == (cat, group):
                 self.proved[cat] = group
+                self.used.add(cat)
                 self.blocked = True
             else:
                 self.pending = (cat, group)

@@ -208,6 +208,10 @@ def pack(result):
     part,quotes=result
     if len(part) == 1 and not quotes:
         return [part[0]]
+    evidence = []
+    if isinstance(part[-1],dict) and "logEvidence" in part[-1]:
+        evidence = [part[-1]]
+        part = part[:-1]
     sig, v, w, ds, ls, c=part[:6]
     buf = np.asarray(v, "<i8").tobytes() + np.asarray(w, "<f8").tobytes() + c.tobytes()
     if len(part)>6:
@@ -219,7 +223,7 @@ def pack(result):
         ls,
         quotes,
         base64.b64encode(zlib.compress(buf, 1)).decode(),
-    ]+list(part[7:])
+    ]+list(part[7:])+evidence
 
 
 def unpack(payload, ids, *, require_prior=False):
@@ -232,6 +236,13 @@ def unpack(payload, ids, *, require_prior=False):
             raise ValueError("invalid prior rejection")
         hash(sig)
         return (sig,), {}
+    evidence=()
+    if isinstance(payload[-1],dict) and "logEvidence" in payload[-1]:
+        z=payload[-1]["logEvidence"]
+        if type(z) not in (float,int) or not -10000 < z < 10000:
+            raise ValueError("invalid batch evidence")
+        evidence=({"logEvidence":float(z)},)
+        payload=payload[:-1]
     sig, n, ds, ls, quotes, data = payload[:6]
     if len(payload) not in (6,7,8) or (len(payload)>=7 and not isinstance(payload[6],str)):
         raise ValueError("invalid paired result")
@@ -245,6 +256,8 @@ def unpack(payload, ids, *, require_prior=False):
     ):
         raise ValueError("invalid header")
     hash(sig)
+    if bool(evidence) != sig[0].endswith(("/mass-smc","/mass-dp")):
+        raise ValueError("batch evidence and solver mismatch")
     if not isinstance(sig[3], (bool, type(None))) or not all(
         type(sig[i]) is bool for i in (1, 6, 7, 8, 9, 10, 11, 12)
     ):
@@ -309,7 +322,7 @@ def unpack(payload, ids, *, require_prior=False):
                            for k in ("base", "proposed"))):
                 raise ValueError("invalid price preference")
             part += (dict(mode=meta["mode"], base=meta["base"], proposed=meta["proposed"]),)
-    return part,q
+    return part+evidence,q
 
 
 class Link:

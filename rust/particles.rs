@@ -158,6 +158,27 @@ pub unsafe extern "C" fn particle_layout(
     stats: *mut [u64; 3],
     cancel: extern "C" fn() -> i32,
 ) -> i32 {
+    // Preserve the original three-word ABI for older bridges.
+    let mut info = [0u64; 4];
+    let result = particle_layout_mass(rows, n, moves, offsets, state, shape, cache, seen, &mut info, cancel);
+    *stats = [info[0], info[1], info[2]];
+    result
+}
+
+// Fourth word returns the product of pre-resampling mean weights.
+#[no_mangle]
+pub unsafe extern "C" fn particle_layout_mass(
+    rows: *mut Row,
+    n: usize,
+    moves: *const Move,
+    offsets: *const [u64; 121],
+    state: *mut [u32; 625],
+    shape: f64,
+    cache: *mut Entry,
+    seen: *mut [u64; 2],
+    stats: *mut [u64; 4],
+    cancel: extern "C" fn() -> i32,
+) -> i32 {
     let offsets = &*offsets;
     let mut board = Board {
         moves: core::slice::from_raw_parts(moves, offsets[120] as usize),
@@ -169,6 +190,7 @@ pub unsafe extern "C" fn particle_layout(
     let mut rng = Stream(&mut *state);
     let (mut current, mut next) = buffer(rows, n * 2).split_at_mut(n);
     let mut count = n;
+    let mut normalizer = 1.0_f64;
     let mut flips = 0;
     let mut resets = 0;
     for stop in [24, 48, 72, 96, 120] {
@@ -195,6 +217,7 @@ pub unsafe extern "C" fn particle_layout(
         }
         count = used;
         if stop < 120 && sum * sum < 0.55 * n as f64 * sq {
+            normalizer *= sum / n as f64;
             let mut u = rng.draw() * sum / n as f64;
             let mut prev = 0.;
             let mut j = 0;
@@ -216,6 +239,6 @@ pub unsafe extern "C" fn particle_layout(
             count = n;
         }
     }
-    *stats = [flips, resets, board.nodes as u64];
+    *stats = [flips, resets, board.nodes as u64, normalizer.to_bits()];
     count as i32
 }

@@ -1,7 +1,7 @@
 """Incremental box marginal. Only immutable price snapshots cross into the HUD.
 
-A batch is a self-normalized importance estimate. Give compatible runs
-equal mass, never favor a lucky high ESS or count 12 sibling draws as layouts.
+Pool comparable size-mean proposals by relative evidence, other estimates by
+batch. Never treat a lucky high ESS or 12 sibling draws as extra layouts.
 Keep item-level queries on the matching joint posterior, not on a price CDF.
 """
 
@@ -10,6 +10,7 @@ import os
 import threading
 import time
 from collections import Counter, deque
+from math import exp, isfinite
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from copy import copy
 from itertools import count
@@ -80,8 +81,11 @@ def menu_pair(menu, priority, split):
 
 
 def signature(p):
+    solver = p.get("solver")
+    if "logEvidence" in p:
+        solver = str(solver) + "/mass-" + p["sizeGuide"]["sampler"]
     return (
-        "E/" + str(p.get("solver")) if p.get("empirical") else p.get("solver"),
+        "E/" + str(solver) if p.get("empirical") else solver,
         bool(p.get("ordered")),
         tuple(p.get("completeCategories", ())),
         p.get("categoryWeighted"),
@@ -117,7 +121,15 @@ def extract(p):
         result += (p["_control"][positive], p["hybridKind"])
         if p.get("preference"):
             result += (p["preference"],)
+    if "logEvidence" in p:
+        result += ({"logEvidence": p["logEvidence"]},)
     return result
+
+
+def evidence_mass(part):
+    if isinstance(part[-1], dict) and "logEvidence" in part[-1]:
+        return part[-1]["logEvidence"]
+    return None
 
 
 def stream_part(p, bank, values, evidence):
@@ -324,21 +336,63 @@ class Mixture:
         self.recent = deque(maxlen=16)
         self.count = self.streak = self.draws = 0
         self.squares = np.zeros(2)
+        self.mass = self.mass2 = 0.
+        self.peak = None
         self.previous = None
+
+    def effective(self):
+        return self.mass**2 / self.squares
+
+    def _relative(self, z):
+        # Rescale the accumulated unnormalised measures, including unpublished
+        # parts and matched controls, when a new log-mass maximum arrives.
+        if z is None:
+            if self.peak is not None:
+                raise ValueError("missing batch evidence")
+            return 1.
+        if not isfinite(z) or (self.count and self.peak is None):
+            raise ValueError("incompatible batch evidence")
+        if self.peak is None:
+            self.peak = z
+        if z <= self.peak:
+            return exp(max(-300., z - self.peak))
+        factor = exp(max(-300., self.peak - z))
+        self.peak = z
+        self.mass *= factor
+        self.mass2 *= factor**2
+        self.squares *= factor**2
+        self.preference_delta *= factor
+        for side, parts in enumerate(self.incoming):
+            h = self.halves[side]
+            if h is not None:
+                self.halves[side] = h[0], h[1]*factor
+            if self.controls[side] is not None:
+                self.controls[side] *= factor
+            parts[:] = [(v, w*factor, c*factor if c is not None else None) for v,w,c in parts]
+        self.recent = deque(((v,w*factor,c) for v,w,c in self.recent), maxlen=16)
+        return 1.
 
     def add(self, part, size=SIZE):
         _, v, w, draw_sq, layout_sq, counts = part[:6]
+        z = evidence_mass(part)
+        weight = self._relative(z)
+        if z is not None:
+            part = part[:-1]
+            w = w * weight
+        self.mass += weight
+        self.mass2 += weight**2
         control,kind=part[6:8] or (None,None)
+        if control is not None and z is not None:control=control*weight
         if len(part) == 9:
             self.preference = part[8]
-            self.preference_delta += part[8]["proposed"] - part[8]["base"]
+            self.preference_delta += weight * (part[8]["proposed"] - part[8]["base"])
             self.preference_count += 1
         if kind:self.kinds[kind]+=1
         self.draws += size
         self.empirical = part[0][0] == "empirical"
         if not self.empirical:
             self.recent.append((v, w, counts))
-        self.squares += draw_sq, layout_sq
+        self.squares += np.array([draw_sq, layout_sq]) * weight**2
         side = self.count % 2
         # Sort each half only once per publication, not once per result.
         self.incoming[side].append((v, w, control))
@@ -394,7 +448,7 @@ class Mixture:
             box["hybridBatches"]=dict(self.kinds)
         else:
             box = marginal(*combine(v, w), self.room, self.model)
-        ess, layouts = np.rint(self.count**2 / self.squares).astype(int)
+        ess, layouts = np.rint(self.effective()).astype(int)
         if self.empirical:
             # Multiple batches serve independent card quotes, but gross
             # still has only one observation per historical box.
@@ -407,6 +461,7 @@ class Mixture:
         stable = (
             self.previous is not None
             and self.count >= 6
+            and (self.peak is None or self.mass**2/self.mass2 >= 4)
             and box["layouts"] >= 150
             and close(current, self.previous)
         )
@@ -423,11 +478,13 @@ class Mixture:
                 batches=self.count, stable=self.streak >= 3, draws=self.draws
             ),
         )
+        if self.peak is not None:
+            box["progress"].update(weightESS=round(self.mass**2/self.mass2, 2),
+                                   maxBatchShare=round(1/self.mass, 5))
         if self.kinds:
             box["progress"]["hybridBatches"] = box["hybridBatches"]
         if self.preference:
-            # All accepted batches carry equal mass. No-op batches add zero.
-            delta = self.preference_delta / self.count
+            delta = self.preference_delta / self.mass
             live = float(box["v"] @ box["w"])
             base = live - delta if self.preference["mode"] == "on" else live
             box["preference"] = dict(mode=self.preference["mode"], batches=self.count,
@@ -441,7 +498,7 @@ def route_check(actual, sig, categories):
     # The small first solve may have fallen back to visible items only.
     # Only the exact skill disclosure on this evidence can supersede it.
     recovery = (not sig[2] and sig[3] is None and bool(actual[2])
-                and actual[2] == categories and actual[0] == sig[0]
+                and actual[2] == categories and str(actual[0]).split("/mass-")[0] == str(sig[0]).split("/mass-")[0]
                 and type(actual[3]) is bool)
     if (actual[1] != sig[1] or actual[4:-1] != sig[4:-1]
             or (actual[2] != sig[2] and not recovery)):
@@ -574,10 +631,11 @@ class Routes:
         pool.add(part,budget)
         self.accepted[actual]+=1
         if batch:
-            self.quotes.setdefault(actual,[]).append(batch)
-        if pool.count<2 or (requires_pool_gate(actual) and np.any(pool.count**2/pool.squares < (32,12))):
+            from refine import quote_batch
+            self.quotes.setdefault(actual,[]).append(quote_batch(batch, evidence_mass(part)))
+        if pool.count<2 or (requires_pool_gate(actual) and np.any(pool.effective() < (32,12))):
             return True
-        ready = pool.count >= 4 and np.all(pool.count**2 / pool.squares >= (48,16))
+        ready = pool.count >= 4 and np.all(pool.effective() >= (48,16))
         if recovery and not ready:
             return True
         if self.selected is None:
@@ -591,8 +649,8 @@ class Routes:
                 # fallback on the same solver. Never combine their draws.
                 empirical = (self.room == WEALTHY.name and
                              str(key[0]).startswith("E/") and
-                             str(key[0])[2:] == str(self.sig[0]).removeprefix("E/"))
-                return bool(key[2]), bool(key[3]), key[-1], empirical
+                             str(key[0])[2:].split("/mass-")[0] == str(self.sig[0]).removeprefix("E/").split("/mass-")[0])
+                return bool(key[2]), bool(key[3]), key[-1], empirical, "/mass-" in str(key[0])
             if rank(actual) > rank(old) and ready:
                 self.selected=actual
                 self.switches+=1
@@ -768,8 +826,7 @@ class Stream:
         self.changed = now
 
     def contribute(self, key, part):
-        # The menu worker uses independent seeds. Each compatible pass gets
-        # one vote, including passes that did not beat the best single ESS.
+        # The menu worker uses independent seeds. Admit only compatible measures.
         request = self.request
         if request and request[0][2] == key:
             self.extra.append((request[3][0], part))
@@ -1163,7 +1220,7 @@ class Stream:
                     part, batch = result
                     merge_start = time.perf_counter()
                     existing = routes.pools.get(part[0])
-                    before = existing.count**2 / existing.squares[0] if existing and existing.count else 0.
+                    before = existing.effective()[0] if existing and existing.count else 0.
                     accepted = routes.add(part,batch,budget)
                     costs["merge"] += time.perf_counter() - merge_start
                     if not accepted:
@@ -1178,7 +1235,7 @@ class Stream:
                     if cpu is not None:
                         merged_cpu[part[0]] += cpu
                         pool_now = routes.pools[part[0]]
-                        merged_cpu["gain",part[0]] += pool_now.count**2 / pool_now.squares[0] - before
+                        merged_cpu["gain",part[0]] += pool_now.effective()[0] - before
                     if routes.selected is None or part[0]!=routes.selected:
                         continue
                     if route!=routes.selected:
@@ -1192,7 +1249,7 @@ class Stream:
                         .45 if self.transition else 1.4 if mix.streak >= 3 else 0.55
                     ):
                         continue
-                    if requires_pool_gate(route) and np.any(mix.count**2 / mix.squares < (32,12)):
+                    if requires_pool_gate(route) and np.any(mix.effective() < (32,12)):
                         continue
                     # Refill freed slots before distribution and policy work.
                     if generation == self.epoch.value and self.request is req:
