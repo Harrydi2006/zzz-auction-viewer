@@ -158,6 +158,7 @@ def build(path, root):
 
     prior = json.loads((TRAINED / "priors.json").read_text(encoding="utf8"))
     for n in (
+        "models/position_pressure.npz",
         "models/regions.npz",
         "models/cells.npz",
         "models/edges.npz",

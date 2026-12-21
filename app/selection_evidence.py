@@ -8,6 +8,7 @@ from game_rules import CARDS, CATS, GRADES
 class Reveal(NamedTuple):
     categories: tuple = ()
     random_grades: bool = False
+    explicit: tuple = ()
 
     @classmethod
     def recorded(cls, state):
@@ -30,8 +31,13 @@ class Reveal(NamedTuple):
         ):
             return cls()
         names = obs.get("skill_categories")
-        if state.get("hero") == 5 and isinstance(names, (list, tuple)):
-            return cls(tuple(sorted({c for c in names if c in CATS})))
+        if isinstance(names, (list, tuple)):
+            explicit = tuple(sorted({CATS[CARDS[k]["args"][1]-1]
+                for k in obs.get("complete_reveals", ()) if k in range(7001, 7007)}))
+            cats = tuple(sorted({c for c in names if c in CATS and
+                                 (state.get("hero") == 5 or c in explicit)}))
+            if cats:
+                return cls(cats, False, tuple(c for c in explicit if c in cats))
         if obs.get("random_grades") is True and random_role(
             state.get("hero"), state.get("round", state.get("rd"))
         ):
@@ -199,3 +205,130 @@ class SkillReveals:
             else:
                 self.pending = (cat, group)
         return Reveal(tuple(sorted(self.proved)))
+
+
+class CompleteReveals:
+    """Certify receipt scope on two fresh reads, including already known tiles."""
+
+    def __init__(self):
+        self.pending = {}
+        self.proved = {}
+        self.last = None
+
+    @staticmethod
+    def group(key, tiles):
+        from grid_geometry import free_mask, packed_prefix, FULL
+        card = CARDS[key]
+        group = tiles
+        if card["f"] == 3:
+            grade = GRADES[card["args"][1]-1]
+            group = [t for t in tiles if t.get("q") == grade]
+        elif card["f"] == 7:
+            cat = CATS[card["args"][1]-1]
+            group = [t for t in tiles if t.get("c") == cat]
+        if not group or any(t.get("region") or t.get("dashed") for t in group):
+            return ()
+        if key == 1002:
+            if any(t.get("q") not in tuple(GRADES) for t in group):
+                return ()
+        elif any(not t.get("w") or not t.get("h") for t in group):
+            return ()
+        try:
+            free = free_mask(group)
+        except ValueError:
+            return ()
+        if key == 1001 and not packed_prefix(FULL ^ free):
+            return ()
+        return tuple(sorted((t["x"], t["y"], t.get("w"), t.get("h"),
+                             t.get("q") if key == 1002 else None) for t in group))
+
+    def observe(self, entries, tiles, raw, reliable):
+        keys = {k for _, _, k in entries if k in (1001, 1002)
+                or 3001 <= k <= 3005 or 7001 <= k <= 7006}
+        # A random category receipt names its targets only through the
+        # changes attributed to that card. Never guess from the whole board.
+        for (_, _, k), entry in entries.items():
+            if k in (5001, 5002, 5004):
+                names = {t.get("c") for t in entry.get("marks", ())}
+                if len(names)==CARDS[k]["args"][1] and names.issubset(CATS):
+                    keys.update(j for j in range(7001,7007)
+                                if CATS[CARDS[j]["args"][1]-1] in names)
+        if not reliable:
+            self.pending.clear()
+            return
+        fresh = raw is not None and raw is not self.last
+        if fresh:
+            self.last = raw
+        for k in set(self.proved) | set(self.pending) | keys:
+            group = self.group(k, tiles) if k in keys else ()
+            if self.proved.get(k) != group:
+                self.proved.pop(k, None)
+            if not group:
+                self.pending.pop(k, None)
+            elif fresh:
+                seen = self.group(k, raw)
+                if seen != group:
+                    self.pending.pop(k, None)
+                    if seen and set(seen) - set(group):
+                        self.proved.pop(k, None)
+                elif self.pending.get(k) == group:
+                    self.proved[k] = group
+                    self.pending.pop(k, None)
+                elif k not in self.proved:
+                    self.pending[k] = group
+
+    def counts(self, verified=False):
+        result = {}
+        for key, group in self.proved.items():
+            if key == 1002 and not verified:
+                continue
+            if key in (1001, 1002):
+                result[8201] = len(group)
+                if key == 1002:
+                    for i, q in enumerate(GRADES):
+                        result[8202+i] = sum(t[-1] == q for t in group)
+            elif 3001 <= key <= 3005:
+                result[8202+key-3001] = len(group)
+        return result
+
+    def categories(self):
+        return tuple(sorted(CATS[CARDS[k]["args"][1]-1] for k in self.proved if 7001 <= k <= 7006))
+
+
+def clear_inferred(reader):
+    for k, source in list(getattr(reader, "received", {}).items()):
+        if source[0] == "outline":
+            reader.received.pop(k)
+            reader.facts.pop(k, None)
+
+
+def apply_reveals(reader, tiles, reveal):
+    tracker = reader.complete
+    audit = reader.audit
+    clean = reader.room and not reader.issue and not reader.grid_disputed and not any(
+        audit.get(k) for k in ("verified_subset", "unstable_grid", "unverified_rare",
+                              "deferred_marks", "picker_open", "disputed_rare"))
+    tracker.observe(reader.book.entries, tiles, audit.get("candidate_grid"), clean)
+    if clean:
+        # Whole-quality points alone cannot distinguish a missed point
+        # from an absent grade. Require an independent total or full geometry.
+        verified = reader.facts.get(8201) == len(tiles) or 1001 in tracker.proved
+        counts = tracker.counts(verified)
+        for k, source in list(reader.received.items()):
+            if source[0] == "outline" and counts.get(k) != reader.facts.get(k):
+                reader.received.pop(k)
+                reader.facts.pop(k, None)
+        for k, n in counts.items():
+            if k not in reader.facts:
+                reader.facts[k] = n
+                reader.received[k] = ("outline", reader.lastRound)
+            elif reader.facts[k] != n:
+                audit["outline_conflict"] = k
+    if tracker.proved:
+        audit["complete_reveals"] = sorted(tracker.proved)
+    else:
+        audit.pop("complete_reveals", None)
+    cats = tracker.categories()
+    if cats:
+        return Reveal(tuple(sorted(set(reveal.categories).union(cats))), False, cats)
+    return reveal

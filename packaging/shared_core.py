@@ -10,16 +10,17 @@ ROOT = Path(__file__).resolve().parents[1]
 LOCK = "packaging/shared_core.json"
 GROUPS = ("app/valuation/", "app/recognition/", "rust/")
 FIXED = """adaptive box_stream contour_cuda contour_v2 game_rules grid_geometry infer
-perf_log sampling_panel worker_schedule""".split()
+selection_evidence perf_log sampling_panel worker_schedule""".split()
 MAP = {f"app/{name}.py": f"app/{name}.py" for name in FIXED}
 MAP.update({"app/valuation/auction_cpu.dll": "trained/auction_cpu.dll",
             "app/whole/vectors.npz": "trained/vectors.npz",
+            "tests/test_complete_reveals.py": "test_complete_reveals.py",
             "tests/test_adaptive.py": "test_adaptive.py",
             "tests/test_evidence_equivalence.py": "test_evidence_equivalence.py",
             "tests/test_layout_recovery.py": "test_layout_recovery.py",
             "cuda/contour.cu": "cuda/contour.cu"})
 for name in ("weight.ptx", "contour_cuda.ptx", "contour_v2.npz", "cells.npz",
-             "edges.npz", "regions.npz", "items23.npz", "fingerprints.npz",
+             "position_pressure.npz", "edges.npz", "regions.npz", "items23.npz", "fingerprints.npz",
              "s_catalog.npz", "z_catalog.npz", "z_poses.npz"):
     MAP["app/models/"+name] = "trained/"+name
 

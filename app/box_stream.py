@@ -668,7 +668,11 @@ class Stream:
                 if hasattr(self,"boost"):self.boost.value = 0
             self.last_spike = now
         # Never halve the entire pool for a single OCR cold start.
-        self.slow = self.slow + 1 if seconds > (0.075 if self.bidding else 0.18) else 0
+        # A normal 4K capture can take 75-100 ms even at idle. Keep
+        # adaptive bid throttling aligned with the sustained stall guard.
+        adaptive_bid = self.bidding and self.adaptive
+        slow_limit = .115 if adaptive_bid else (.075 if self.bidding else .18)
+        self.slow = self.slow + 1 if seconds > slow_limit else 0
         if now - self.changed < (0.4 if self.bidding else 0.7):
             return
         if self.slow >= 2:
@@ -677,7 +681,7 @@ class Stream:
                 self.target = min(self.target, 8)
             self.target = max(1, self.target // 2)
             self.slow = 0
-        elif seconds < (0.035 if self.bidding else 0.08):
+        elif seconds < (.105 if adaptive_bid else (.035 if self.bidding else .08)):
             self.target = min(self.workers, self.target + 2)
         else:
             return
@@ -987,6 +991,12 @@ class Stream:
                             peer_hits += 1
                             replay.append(seed)
                 depth = target_depth() if sig else capacity if menu == "first" else min(capacity, 3)
+                # Concurrent copies of the large one-cell price table
+                # compete for memory bandwidth before the first result.
+                # Race two full solves, then reopen on rejection or timeout.
+                if (menu == "first" and not completed_count and time.monotonic()-started < 1.5
+                        and any(k==8515 for k,_ in evidence.facts)):
+                    depth = min(depth, 2)
                 while (
                     len(pending) < depth
                     and generation == self.epoch.value

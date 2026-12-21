@@ -103,7 +103,7 @@ def scenario(s,m):
                 round=integer(a.get('round') or s.get('round'),4),hero=integer(s.get('hero'),12),
                 closed=choice(meta.get('closed',s.get('closed')),CLOSED),
                 confirmed=flag(meta.get('confirmed')), scene=choice(meta.get('scene'),SCENES),
-                categories=list(reveal.categories),randomGrades=reveal.random_grades,
+                categories=list(reveal.categories),explicitCategories=list(reveal.explicit),randomGrades=reveal.random_grades,
                 facts=facts(s.get('facts')),tiles=board(s.get('tiles')),
                 offers=offers,receipts=receipts,spent=number(a.get('spent',m.get('spent'))),
                 conflict=bool(s.get('venueConflict')))

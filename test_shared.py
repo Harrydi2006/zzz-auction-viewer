@@ -51,3 +51,39 @@ class SharedCore(unittest.TestCase):
         with patch.object(box_stream,"sample",sample), patch.object(accelerator,"gpu_calls",10), patch.object(placement,"native_batches",4):
             _,timing=box_stream.timed_sample(None,1,1)
             self.assertEqual((timing["gpuWeightCalls"],timing["nativeBatches"]),(2,1))
+
+
+class ModelBinding(unittest.TestCase):
+    def test_model_scope(self):
+        from game_rules import PUBLIC, NEWCOMER_RULES, WEALTHY
+        from infer import Bank
+        from journal import Journal
+        from tempfile import TemporaryDirectory
+        from types import SimpleNamespace
+        with TemporaryDirectory() as folder:
+            j = Journal(folder)
+            r = SimpleNamespace()
+            for rules, date, expected in [
+                (WEALTHY, "20261221", False),
+                (WEALTHY, "20261222", True),
+                (NEWCOMER_RULES, "20261222", True),
+                (PUBLIC, "20261222", False),
+            ]:
+                j.id = date + "-020000-abcdef00"
+                r.bank = Bank(room=rules.name)
+                j.bind(r, rules)
+                self.assertEqual(hasattr(r.bank, "pressure"), expected)
+                self.assertEqual(r.position_model is not None, expected)
+                if expected:
+                    self.assertEqual(r.position_model.room, rules.name)
+                    self.assertEqual(r.bank.pressure["room"], rules.name)
+
+    def test_explicit_category_diagnostic(self):
+        from game_rules import WEALTHY
+        from match_diagnostic import scenario
+        from replay_diagnostic import request
+        s = dict(hero=1, venue=WEALTHY.name, closed="", facts={},
+                 tiles=[dict(x=1,y=0,w=2,h=1,c="珠宝饰品")],
+                 observed=dict(skill_categories=["珠宝饰品"],complete_reveals=[7001]))
+        _,e = request(scenario(s,{}))
+        self.assertEqual(e.reveal.explicit, ("珠宝饰品",))

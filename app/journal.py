@@ -143,6 +143,7 @@ class Journal:
                 return self.bind(current, rules)
             self.coverage = self.by_venue[rules.name] = ledger
             current.audit["openingMs"] = elapsed
+            current.position_model = getattr(target, "position_model", None)
             for name in ("bank", "bias", "opponents", "rates", "room_values"):
                 setattr(current, name, getattr(target, name))
             current.sync_reach()
@@ -161,6 +162,7 @@ class Journal:
             self.by_venue[rules.name]=ledger
         self.coverage=c=self.by_venue[rules.name]
         if reader is None:return
+        reader.position_model=None
         reader.bias=c.bias.predictive(self.id)
         reader.opponents=c.market.before(self.id)
         reader.rates=c.transitions.before(self.id,rules.name)
@@ -170,6 +172,8 @@ class Journal:
             # on rebind. Each new layout identity isolates proposal caches.
             from size_shadow import reset_size
             reset_size(reader.bank)
+            from valuation.pressure import bind_default
+            bind_default(reader, self.id)
             c.items.before(self.id,rules.name).apply(reader.bank)
             from valuation.box_law import bind as bind_law
             bind_law(reader.bank,c.items,self.id,rules.name)
@@ -259,6 +263,15 @@ class Journal:
                        reach=reader.reach,observed=reader.audit,room=reader.room,
                        issue=reader.issue,facts=dict(reader.facts),closed=reader.skill.closed,
                        tiles=reader.tiles)
+            post = getattr(reader, "p", None) or {}
+            if post.get("layoutRecovery"):
+                state["layoutRecovery"] = post["layoutRecovery"]
+            if post.get("pressure") or post.get("pressureDraws"):
+                state["pressure"] = post.get("pressure")
+                state["pressureDraws"] = post.get("pressureDraws",0)
+            issue = getattr(getattr(reader,"bank",None),"pressure_error",None)
+            if issue:
+                state["pressureError"] = issue
             law=getattr(getattr(reader,"bank",None),"box_training",None)
             if law:
                 state["boxLawTraining"]=law["n"]

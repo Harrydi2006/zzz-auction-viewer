@@ -54,10 +54,13 @@ def request(item):
     cats=item.get('categories')
     if type(cats) is not list or len(cats)>6 or not all(c in CATS for c in cats):
         raise ValueError('品类错误')
+    explicit=item.get('explicitCategories',[])
+    if type(explicit) is not list or len(explicit)>6 or not all(c in cats for c in explicit):
+        raise ValueError('整类揭示错误')
     from valuation.service import Evidence
     evidence=Evidence.capture(closed,tiles,{int(k):v for k,v in values.items()},(0,0.),
         confirmed=item.get('confirmed') is True,
-        reveal=Reveal(tuple(cats),item.get('randomGrades') is True),
+        reveal=Reveal(tuple(cats),item.get('randomGrades') is True,tuple(explicit)),
         scene=choice(item.get('scene'),SCENES) or '')
     return room,evidence
 

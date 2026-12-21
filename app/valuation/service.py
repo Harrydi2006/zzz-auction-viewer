@@ -18,10 +18,28 @@ def represented(k, seen):
 def canonical_facts(facts, tiles):
     """Normalize proved identities only. Keep conflicts for the likelihood check."""
     result = dict(facts)
-    if 8001 in result:
-        grade = result.pop(8001)
-        if proven_highest(result, tiles) != grade:
-            result[8001] = grade
+    # All observed members already account for the full grade area.
+    # Positive footprints make an extra member impossible, and vice versa.
+    for i, grade in enumerate("CBASZ"):
+        area, count = 8101+i, 8202+i
+        if area not in result:
+            continue
+        members = [t for t in tiles if t.get("q")==grade]
+        if members and all(t.get("w") and t.get("h") and not t.get("region")
+                           and not t.get("dashed") for t in members):
+            if (sum(t["w"]*t["h"] for t in members)==result[area]
+                    and result.get(count, len(members))==len(members)):
+                result[count] = len(members)
+                del result[area]
+    if 8201 in result:
+        missing = set(range(8202,8207)).difference(result)
+        if len(missing)==1:
+            n = result[8201] - sum(result.get(k,0) for k in range(8202,8207))
+            if n >= 0:
+                result[missing.pop()] = n
+    if 8201 in result and all(k in result for k in range(8202,8207)):
+        if result[8201] == sum(result[k] for k in range(8202,8207)):
+            del result[8201]
     # A, S, Z mean and count determine a unique price on the 50-coin lattice.
     # Even at 120 items the two-decimal display error is less than one coin.
     for i in (2, 3, 4):
@@ -38,9 +56,14 @@ def canonical_facts(facts, tiles):
                 and abs(value / n - result[mean]) <= .00501):
             result[count], result[total] = n, value
             del result[mean]
-    if 8201 in result and all(k in result for k in range(8202,8207)):
-        if result[8201] == sum(result[k] for k in range(8202,8207)):
-            del result[8201]
+    if 8001 in result:
+        grade = result.pop(8001)
+        if proven_highest(result, tiles) != grade:
+            result[8001] = grade
+    if len(result) < len(facts) or result.keys() != facts.keys():
+        # A mean can supply the last count needed for a whole-box identity.
+        # Every rewrite consumes an area, mean, total count or maximum.
+        return canonical_facts(result, tiles)
     return tuple(sorted(result.items()))
 
 
@@ -67,7 +90,11 @@ class Evidence:
             reveal = Reveal()
         elif reveal.categories:
             groups = complete_groups(tiles)
-            reveal = Reveal(tuple(sorted(set(reveal.categories).intersection(groups))))
+            explicit = tuple(c for c in reveal.explicit if any(t.get("c")==c for t in tiles)
+                             and all(t.get("w") and t.get("h") and not t.get("region")
+                                     for t in tiles if t.get("c")==c))
+            cats = set(reveal.categories).intersection(groups).union(explicit)
+            reveal = Reveal(tuple(sorted(cats)), False, explicit)
         elif reveal.random_grades and not grade_sample(tiles):
             reveal = Reveal()
         return cls(
@@ -163,7 +190,8 @@ class Evidence:
         from .conditioned import Budget
 
         tiles = [dict(t) for t in self.tiles]
-        for weighted in (True, False):
+        graded = all(t.get("q") for t in tiles if t.get("c") in cats)
+        for weighted in ((True, False) if graded else (False,)):
             restricted = restrict(bank, tiles, cats, weighted)
             try:
                 post = self._estimate(restricted, values, opponents, samples, seed, False)
@@ -173,6 +201,13 @@ class Evidence:
                 if post.get("solver") != "unit-price":
                     post.update(completeCategories=cats, categoryWeighted=weighted)
                 return post
+        if self.reveal.explicit:
+            # Never drop an explicit category to rescue a role hypothesis.
+            if cats != self.reveal.explicit:
+                strict = Reveal(self.reveal.explicit, False, self.reveal.explicit)
+                return replace(self, reveal=strict).raw_estimate(
+                    bank, values, opponents, samples, seed=seed, recover=recover)
+            return None
         plain = self._estimate(bank, values, opponents, samples, seed, recover)
         if plain:
             plain["unconfirmedCategories"] = cats

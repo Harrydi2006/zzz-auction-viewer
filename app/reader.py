@@ -8,7 +8,7 @@ import numpy as np
 from game_rules import PUBLIC, BY_BUY, BY_STEP, MAX_RUSH_READING, MAX_CARD_READING
 from game_rules import CARDS, CATS, GRADES, ITEMS, ROLES, coins, txt, reveal_fields
 from infer import Bank
-from selection_evidence import SkillReveals
+from selection_evidence import SkillReveals, CompleteReveals, apply_reveals, clear_inferred
 from valuation.support import Support
 from valuation import scene_live
 from valuation.service import canonical_facts, represented
@@ -80,7 +80,7 @@ class Reader:
     self._clear_grid()
     self.refresh_pending=False
     self.venue=None;self.venue_loader=None;self.venue_vote=None
-    self.rules=PUBLIC;self.bank=Bank()
+    self.rules=PUBLIC;self.bank=Bank();self.position_model=None
     self.audit={};self.receipt=None;self.endStart=None
     self.receipt_tracker=FinalValue();self.net_patch=None;self.leave_at=None;self.animated=False
     self.countup_value=None;self.countup_change=None
@@ -129,7 +129,7 @@ class Reader:
     self.category_votes=None
     self.rush_key=None;self.rush_result=None;self.button=None
     self.top_pending=None;self.top_mark=None
-    self.disclosures=SkillReveals()
+    self.disclosures=SkillReveals();clear_inferred(self);self.complete=CompleteReveals()
     self.generic=StableObjects();self.clue=None;self.phase_base=[];self.epoch=None
     self.final_grid=None;self.final_snapshot=None
     self.final_evidence=None;self.final_observations={}
@@ -196,7 +196,7 @@ class Reader:
         self.feedback=Feedback()
         self.pub=None;self.view=None;self.last_full=None
         self.top_pending=None;self.top_mark=None
-        self.disclosures=SkillReveals()
+        self.disclosures=SkillReveals();clear_inferred(self);self.complete=CompleteReveals()
         self.generic=StableObjects();self.clue=None;self.epoch=None
         self.recheck=None;self.category_votes=None;self.failed_evidence=None;self.key=None;self.refiner.reset()
         self.frames=Frames();self.board_state=BoardState()
@@ -493,7 +493,7 @@ class Reader:
     rare=[];revealed=[]
     k=self.clue
     if k:
-        op,expected=CARDS[k]['args'][:2]
+        op,expected=(CARDS[k]['args']+[None])[:2]
         fields=['w' if f=='s' else f for f in reveal_fields(k) if f!='p']
         if CARDS[k]['f'] in (3,5,7):expected=None
     for t in tiles:
@@ -609,6 +609,7 @@ class Reader:
     # round label alone is insufficient during a partial capture.
     confirmed=bool(self.skill.confirmed) and confirmed_grid(closed,tiles,self.grid_disputed,self.audit)
     reveal=Evidence.reveal_from_key(self.key) if covered else self.observe_selection(tiles)
+    if not covered:reveal=apply_reveals(self,tiles,reveal)
     evidence=scene_live.capture(self,closed,tiles,bias,confirmed,reveal)
     self.audit.pop("skill_categories",None)
     self.audit.pop("random_grades",None)
@@ -746,6 +747,13 @@ class Reader:
     prev,n=self.pending.get(token,(None,0))
     self.pending[token]=(v,n+1 if v==prev else 1)
     if v!=prev:return
+    if source[0]!='derived' and self.received.get(key,('',))[0]=='outline':
+        if self.facts[key]==v:
+            self.received[key]=source
+            self.book.confirm(source,key,v)
+            self.duplicates.add(key)
+            return
+        self.received.pop(key);self.facts.pop(key,None)
     if key in self.facts and self.facts[key]!=v:
         self.audit['value_conflict']=dict(id=key,source=source[0],round=source[1],amount=v)
         return
@@ -1614,9 +1622,9 @@ class Reader:
     if (self.covered_bid() and not self.audit.get('picker_open')
         and self.collection.steps[self.rules.increment]>=2):
         self.final_observations={k:self.audit[k] for k in (
-            'skill_categories','random_grades','opponent_skills','revealed_through','spent','step')
+            'skill_categories','complete_reveals','random_grades','opponent_skills','revealed_through','spent','step')
             if k in self.audit}
-        if self.disclosures.review.keys() - self.disclosures.proved.keys():
+        if self.complete.pending or self.disclosures.review.keys() - self.disclosures.proved.keys():
             # A listed skill category is awaiting its second clean read.
             self.final_grid=None
         else:
@@ -1631,12 +1639,14 @@ class Reader:
     from decision.rush_signal import apply as adjust_rush
     info=info.copy()
     post=adjust_rush(self,info,self.box if self.box is not None else self.p)
-    cap=ceiling(info["hist"]["mean"],self.rules)
+    from valuation.position import bid_hist
+    decision=bid_hist(self,info,post)
+    cap=ceiling(decision["mean"],self.rules)
     from decision.auction_edge import quote as edge_quote
     from game_rules import WEALTHY
     edge=None
     if self.rules==WEALTHY and not (info.get("partial") or info.get("subsetNote")):
-        edge=edge_quote(self.opponents, info["hist"], info.get("round") or self.lastRound)
+        edge=edge_quote(self.opponents, decision, info.get("round") or self.lastRound)
         if edge:
             cap=edge["cap"]
             info["bidEdge"]=edge
@@ -1657,4 +1667,6 @@ class Reader:
         a=info["rushSignal"]
         tag="参考" if a.get("shadow") else "抢拍"
         note=f'{a["seat"]}P{tag} {a["delta"]/10000:+.1f}万'+(f' · {edge["price"]/10000:g}万被跟 {edge["follow"]:.0%}' if edge else '')
+    if info.get("positionCalibration"):
+        note=f'位置校准后 {decision["mean"]/10000:.1f}万'+(' · '+note if note else '')
     return out("read","最高出价 "+coins(cap) if cap else ("建议停手" if edge else "低于起拍价"),note,cap=cap,**info)

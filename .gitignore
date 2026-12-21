@@ -162,6 +162,8 @@ logs/
 !/trained/priors.json
 runtime/
 !/trained/regions.npz
+!/trained/position_pressure.npz
+!/test_complete_reveals.py
 !/trained/cells.npz
 !/trained/edges.npz
 !/trained/vectors.npz

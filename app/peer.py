@@ -115,6 +115,8 @@ def describe(job):
         scene=getattr(ev, "scene", ""),
         cluePaths=getattr(b, "clue_paths", ()) if menu else (),
         boxLaw=getattr(b,"box_law",None),
+        pressure=getattr(b,"pressure",None),
+        pressureRedraw=getattr(b,"pressure_redraw",True),
         hybrid=getattr(b,"hybrid_rows",None),
         empirical=(b.empirical_prior.v, b.empirical_prior.scale)
                   if hasattr(b, "empirical_prior") else None,
@@ -148,6 +150,10 @@ def restore(data, generation):
     b = Bank(room=room)
     b.integer_bid = data.get("integerBid") is True and data.get("menu") == "first"
     b.stream_signature = freeze(data.get("streamSignature"))
+    if data.get("pressure") is not None:
+        from valuation.pressure import bind
+        bind(b, data["pressure"])
+        b.pressure_redraw = data.get("pressureRedraw", True) is True
     if data.get("boxLaw") is not None:
         law=data["boxLaw"]
         if room != WEALTHY.name or law["room"] != room:

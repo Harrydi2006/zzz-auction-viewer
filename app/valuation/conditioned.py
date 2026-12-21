@@ -297,10 +297,20 @@ class Price:
         if self.memory > 128 * 1024 * 1024 // 8:
             raise Budget
         t = np.zeros(count)
-        for _, price, pr in opts:
-            span = min(count - price, len(prev))
-            if span > 0:
-                t[price : price + span] += prev[:span] * pr
+        # Keep both the output window and the multiply buffer hot. Avoid
+        # allocating a multi-MB temporary for every catalogue price on Windows.
+        block = min(count, 32768)
+        scratch = np.empty(block)
+        for start in range(0, count, block):
+            checkpoint()
+            stop = min(start + block, count)
+            for _, price, pr in opts:
+                lo = max(start, price)
+                hi = min(stop, price + len(prev))
+                if hi > lo:
+                    tmp = scratch[:hi-lo]
+                    np.multiply(prev[lo-price:hi-price], pr, out=tmp)
+                    t[lo:hi] += tmp
         self.table[types] = t
         return t
 
