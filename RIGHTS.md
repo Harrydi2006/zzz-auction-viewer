@@ -10,7 +10,22 @@
 | 场次统计 | [LLsetnow 对局数据](https://github.com/LLsetnow/ZZZ-Auction-Sim/tree/2621458e60dea962b81f56ac6e91e303cb6f4a81/data) 所在版本根目录和 data 目录未发现明确许可证。新贵和富豪场的原始联合行仅用于内部对照，默认版使用统计参数与分箱结果。 | 取得相应许可或以获授权数据重建，尤其注意逐行统计与对局的对应关系。 |
 | 画面和训练产物 | regions 含固定界面局部，vectors 含头像描述和品类模板，其他文件含图标匹配、识别权重和场次先验。 | 审核游戏和录像来源，分别确认模板、特征、权重和编译产物分发权限。不能仅凭转成数组判定有权公开。 |
 
-本地开发分支的默认安装新增 355 件藏品名称、两组图标匹配特征、S/Z 多角度特征和 Z 级补充姿态特征。对应文件为 names.json、fingerprints.npz、items23.npz、s_catalog.npz、z_catalog.npz、z_poses.npz，沿用研究版同名文件。未包含原图。名称与派生特征的再分发授权尚未确认，公开发布前须核查。
+## 藏品识别来源与版权
+
+《绝区零》（Zenless Zone Zero）及游戏内藏品名称、图片、图标和相关游戏内容的权利归米哈游（miHoYo / HoYoverse）及相应权利人所有。本项目为非官方工具，与游戏运营方无隶属关系。
+
+图鉴资料来源见 [CHanGO / MatthewHA233 的 ZZZ 拍卖助手](https://github.com/MatthewHA233/zzz-auction) 及其 [NOTICE](https://github.com/MatthewHA233/zzz-auction/blob/main/NOTICE)。该项目注明图鉴来自 [DUKE 绝区零工具站](https://dukezzz.com/) 的[拍卖图鉴目录](https://github.com/dotty77/dukezzz-pages-test/tree/codex/pages-test/docs/assets/auction)。感谢上述项目整理资料。
+
+| 默认安装中的文件 | 用途与来源 |
+| --- | --- |
+| `trained/names.json` | 355 件藏品的名称，沿用内部研究版的图鉴顺序。 |
+| `trained/fingerprints.npz`、`trained/items23.npz` | 由内部研究版保存的两组图标数值特征，用于实时识别和结算核对。 |
+| `trained/s_catalog.npz`、`trained/z_catalog.npz` | 项目从游戏图鉴画面提取的 S、Z 级多姿态匹配特征。 |
+| `trained/z_poses.npz` | 项目从已复核的游戏画面提取的 Z 级补充姿态特征。 |
+
+以上文件不包含藏品原图。本项目代码许可证不涵盖游戏素材和图鉴数据。来源标注不代表权利人授权，名称和派生特征的再分发许可仍待确认。
+
+## 运行资源与依赖
 
 默认版资源见 trained.sha256。原版 23 项资源见 assets.sha256。默认版保留其中的模型与加速模块，完整本地候选包还包括旧模板和数据。原生 CPU 和 CUDA 的对应源码位于 rust 与 cuda。离线 EXE 包含解释器与依赖，见[随附声明](packaging/README.md)。源码版由安装器从包索引安装。依赖许可可查 [NumPy](https://pypi.org/project/numpy/)、[OpenCV](https://pypi.org/project/opencv-python/)、[RapidOCR](https://pypi.org/project/rapidocr-onnxruntime/)、[ONNX Runtime](https://pypi.org/project/onnxruntime/)、[Windows Capture](https://pypi.org/project/windows-capture/) 和 [Pillow](https://pypi.org/project/pillow/)。若改为捆绑依赖，需另核查轮子、OCR 模型、传递依赖和随附声明。
 

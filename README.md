@@ -1,12 +1,16 @@
-# 拍卖大亨实时看屏助手 · v139
+# 拍卖大亨实时看屏助手
 
 自研代码采用 [MIT + NO CLAUDE（MITNC-1.0）](LICENSE)，排除 Anthropic 等指定主体。模型、数据和第三方组件另见[授权范围](RIGHTS.md#代码许可范围)。
 
 玩《绝区零》拍卖大亨时，在小窗里看**哪张线索值得买、箱子大概值多少、竞价到哪儿该停**。支持大众场、新贵场和富豪场。助手只读取游戏窗口画面，所有操作都由你在游戏里完成。
 
-**[下载 Windows 10 / 11 x64 离线版](https://github.com/LH0310/zzz-auction-viewer/releases/download/v139/AuctionViewer-v139-win-x64.exe)** · [发布页](https://github.com/LH0310/zzz-auction-viewer/releases/tag/v139) · [校验文件](https://github.com/LH0310/zzz-auction-viewer/releases/download/v139/SHA256SUMS)
+**[下载已发布的 v139 · Windows 10 / 11 x64 离线版](https://github.com/LH0310/zzz-auction-viewer/releases/download/v139/AuctionViewer-v139-win-x64.exe)** · [发布页](https://github.com/LH0310/zzz-auction-viewer/releases/tag/v139) · [校验文件](https://github.com/LH0310/zzz-auction-viewer/releases/download/v139/SHA256SUMS)
 
 > 非官方工具，未获得游戏运营方明确授权。即使只看屏、手动操作，也存在账号处罚风险。请先阅读[授权说明](RIGHTS.md)，仅在获准的环境中使用。
+
+**开发版新增藏品锁价。** 当前主线可以按图案识别 355 件藏品。上方下载链接仍指向 v139，未包含此更新。
+
+《绝区零》及游戏内藏品名称、图像、图标等相关权利归米哈游及相应权利人所有。感谢 [DUKE 绝区零工具站](https://dukezzz.com/) 和 [CHanGO 的 ZZZ 拍卖助手](https://github.com/MatthewHA233/zzz-auction) 提供图鉴资料。详见[藏品识别来源与版权](RIGHTS.md#藏品识别来源与版权)。
 
 ## 第一次用
 
@@ -88,7 +92,7 @@
 <details>
 <summary>公开版能识别什么？会保存截图吗？</summary>
 
-公开版自带格盘和估值模型、三场统计模型、品类和角色分类器，支持线索、抢拍、终拍建议和本机历史学习。拍卖阶段通过文字识别判断。本分支的默认安装已包含藏品名称和图标匹配特征，无需另装图鉴。展开小窗看最近锁价，详情页可查看已确认的名称、位置和单价。已发布的 v139 默认版仍不含此功能。详见[验证范围](VALIDATION.md)。
+公开版自带格盘和估值模型、三场统计模型、品类和角色分类器，支持线索、抢拍、终拍建议和本机历史学习。拍卖阶段通过文字识别判断。开发版的默认安装已包含藏品名称和图标匹配特征，无需另装图鉴。展开小窗看最近锁价，详情页可查看已确认的名称、位置和单价。已发布的 v139 默认版仍不含此功能。详见[验证范围](VALIDATION.md)。
 
 默认不保存截图，关闭性能采集和跨机协作。识别在本机完成，逐局记录保存在 `%LOCALAPPDATA%\AuctionTrainedDefault\logs`。反馈问题时请勿公开日志、账号、完整路径或含有玩家信息的截图。详见[隐私说明](PRIVACY.md)。
 
