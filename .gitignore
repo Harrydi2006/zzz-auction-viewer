@@ -178,3 +178,5 @@ runtime/
 !/app/valuation/group_search.py
 !/app/valuation/integer_groups.py
 !/LICENSE
+!/test_connection.py
+!/.github/ISSUE_TEMPLATE/connection.md

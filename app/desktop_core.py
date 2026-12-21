@@ -212,9 +212,40 @@ def upgrade_ready(root,version,active):
     except (OSError,UnicodeError):return False
 
 
+def capture_profile(build):
+    # Avoid asking older WGC implementations for optional session properties.
+    return 'limited' if build>=26100 else 'no_interval' if build>=19041 else 'default'
+
+
+def capture_options(profile):
+    return dict(cursor_capture=None if profile=='default' else False,
+                minimum_update_interval=55 if profile=='limited' else None)
+
+
+def capture_failure(exc):
+    # Native messages can include paths. Export only fixed labels and numeric codes.
+    import re
+    message=str(exc).lower()
+    code=getattr(exc,'winerror',None)
+    match=re.search(r'\b0x([0-9a-f]{8})\b',message)
+    if not isinstance(code,int):code=int(match[1],16) if match else None
+    if isinstance(exc,ValueError) and message=='需要游戏窗口':kind='target_changed'
+    elif code in (5,0x80070005,-2147024891) or 'access is denied' in message:kind='access_denied'
+    elif 'graphicscaptureitem' in message:kind='capture_item'
+    elif 'interval' in message:kind='interval'
+    elif 'cursor' in message:kind='cursor'
+    elif 'directx' in message or 'd3d' in message:kind='graphics'
+    elif 'not supported' in message:kind='unsupported'
+    else:kind='start_failed'
+    return dict(reason=kind,code=code,exception=type(exc).__name__)
+
+
 class CaptureSession:
     """GUI-owned connection. Each attempt has its own frame buffer and lifetime."""
-    def __init__(self, factory):
+    def __init__(self, factory, build=26100):
+        self.profile=capture_profile(build)
+        self.attempts=0
+        self.failures=[]
         self.factory=factory
         self.event=threading.Event()
         self.current=None
@@ -245,6 +276,21 @@ class CaptureSession:
             self._release.set()
         self.error=None
 
+    def failed(self, failure):
+        self.failures.append(dict(failure,attempt=self.attempts,profile=self.profile))
+        if len(self.failures)>5:del self.failures[2]  # Keep initial and latest attempts.
+        reason=failure['reason']
+        self.error='捕获失败 · 设置里导出诊断'
+        if reason=='access_denied':
+            self.error='访问被拒 · 请检查窗口捕获权限'
+        elif reason=='target_changed':
+            self.error='游戏窗口已变化，正在重连'
+        elif reason=='frame_error':
+            self.error='请核对窗口尺寸或导出诊断'
+        elif self.profile!='default':
+            self.profile='no_interval' if self.profile=='limited' and reason!='cursor' else 'default'
+            self.error='正在尝试兼容捕获'
+
     def poll(self, hwnd, now):
         self.jobs=[t for t in self.jobs if t.is_alive()]
         if self.starting:
@@ -256,10 +302,10 @@ class CaptureSession:
                     self._release=release
                     self.error=None
                     return True
-                self.error='未能读取窗口，自动重试中'
+                self.failed(stream.failure or dict(reason='no_control'))
             elif now-at>=6:
                 self.stop()
-                self.error='窗口连接超时，正在重连'
+                self.failed(dict(reason='timeout'))
             else:
                 return None
             return False
@@ -272,6 +318,9 @@ class CaptureSession:
             self.error='等待系统释放画面连接'
             return None
         stream=self.factory()
+        self.attempts+=1
+        stream.profile=self.profile
+        stream.failure=None
         stream.event=self.event
         release=threading.Event()
         ready=threading.Event()
@@ -279,11 +328,13 @@ class CaptureSession:
         def run():
             try:
                 stream.attach(hwnd)
-            except Exception:
-                stream.stop()
-                ready.set()
+            except Exception as exc:
+                stream.failure=capture_failure(exc)
+                try:stream.stop()
+                finally:ready.set()
                 return
             ready.set()
+            if not stream.ctrl:return
             release.wait()
             stream.stop()
         thread=threading.Thread(target=run,daemon=True,name='window-connect')

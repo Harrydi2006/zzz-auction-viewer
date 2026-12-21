@@ -948,10 +948,11 @@ class HUD(Paint):
                 width=396/len(items)
                 self.button(219+width*i,y,width-6,('choose',k,val),txt,'',val==(opponent if k=='opponent' else prefs[k]),25)
         self.button(16,263,158,'clear','清空本局并重新识别','',False,27,True)
-        self.button(505,263,105,'prefs','完成','tick',True,27)
+        self.button(408,263,105,'diagnose','导出诊断','',False,27)
+        self.button(520,263,95,'prefs','完成','tick',True,27)
         sound=prefs.get('sound',True)
-        self.button(188,263,114,'sound','提示音  '+('开' if sound else '关'),'',sound,27)
-        self.button(310,263,128,'preview','试听 · '+prefs.get('preview','选购'),'',False,27)
+        self.button(181,263,88,'sound','提示音  '+('开' if sound else '关'),'',sound,27)
+        self.button(276,263,125,'preview','试听 · '+prefs.get('preview','选购'),'',False,27)
 
 def packing_label(g):
     if not g or 'knownA' not in g:return ''

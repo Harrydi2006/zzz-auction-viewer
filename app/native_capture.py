@@ -3,7 +3,7 @@ import ctypes as c
 from ctypes import wintypes as w
 from pathlib import Path
 import sys,time,threading
-from desktop_core import belongs,guards,capture_region
+from desktop_core import belongs,guards,capture_region,capture_profile,capture_options
 from window_scale import physical_coordinates
 import cv2 as cv
 
@@ -69,6 +69,7 @@ def boxes(hwnd):
             (max(0,pt.x-bounds.left),max(0,pt.y-bounds.top),rect.right,rect.bottom))
 class WindowFeed:
     def __init__(self):
+        self.profile=capture_profile(sys.getwindowsversion().build)
         self.settlement_observer=None
         self.ctrl=None;self.handle=None;self.capture=None;self.packet=None;self.geometry=None
         self.serial=0;self.error=None;self.previous=0;self.event=threading.Event()
@@ -85,7 +86,7 @@ class WindowFeed:
             raise ValueError('需要游戏窗口')
         self.handle=hwnd;self.process=pid(hwnd)
         serial=self.serial
-        capture=WindowsCapture(window_hwnd=hwnd,cursor_capture=False,minimum_update_interval=55)
+        capture=WindowsCapture(window_hwnd=hwnd,**capture_options(self.profile))
         @capture.event
         def on_frame_arrived(frame,control):
             now=time.monotonic()

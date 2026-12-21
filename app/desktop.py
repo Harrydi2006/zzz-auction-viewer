@@ -134,7 +134,7 @@ class Viewer:
         self.root=root;self.prefs=preferences();self.strip=Strip(root,self.action)
         self.cues=Tracker();self.audio=Player();self.demo=0
         self.root.report_callback_exception=self.on_error
-        self.feed=CaptureSession(WindowFeed);self.worker=Analyzer(self.feed,self.prefs)
+        self.feed=CaptureSession(WindowFeed,sys.getwindowsversion().build);self.worker=Analyzer(self.feed,self.prefs)
         self.rounds=self.worker.rounds
         self.target=None;self.last_hw=0;self.next_find=0;self.last_check=0;self.next_start=0
         self.fore=False;self.force_until=0;self.last_shape=None;self.started=0
@@ -170,7 +170,29 @@ class Viewer:
     def choose(self,k,v):
         self.prefs[k]=v;save('preferences.json',self.prefs)
         if k in ('role','reach'):self.worker.change(self.worker.enabled)
+    def export_connection(self):
+        # Build a separate report. status.json and the journal contain unrelated data.
+        box=boxes(self.target) if self.target else None
+        geometry=self.feed.geometry or {}
+        report=dict(schema=1,version=VERSION,windowsBuild=sys.getwindowsversion().build,
+                    target=bool(self.target),foreground=self.fore,paused=self.prefs['paused'],
+                    capture=bool(self.feed.ctrl),frameReceived=self.feed.packet is not None,
+                    client=box[2][2:] if box else None,frame=geometry.get('frame'),
+                    frameError=bool(self.feed.current and self.feed.current.error),
+                    profile=self.feed.profile,attempts=self.feed.attempts,failures=self.feed.failures)
+        if not save('connection.txt',report):
+            from tkinter import messagebox
+            messagebox.showerror('导出诊断失败','无法写入本地诊断文件，请检查磁盘空间和写入权限。')
+            return
+        try:os.startfile(str(NATIVE/'connection.txt'))
+        except OSError:
+            from tkinter import messagebox
+            messagebox.showinfo('已导出诊断','请用记事本打开 '+str(NATIVE/'connection.txt'))
+
     def action(self,key):
+        if key=='diagnose':
+            self.export_connection()
+            return
         if key=='sound':
             self.choose('sound',not self.prefs['sound'])
             if not self.prefs['sound']:self.audio.cancel()
@@ -256,6 +278,7 @@ class Viewer:
             self.feed.poll(self.target,now)
             age=now-(self.feed.packet[0] if self.feed.packet else self.started)
             if age>6 and not (self.feed.error or '').startswith('请将'):
+                self.feed.failed(dict(reason='frame_error' if self.feed.error else 'no_frame'))
                 self.worker.change(False);self.feed.stop();self.next_start=now+1
                 self.note='未收到新画面，正在重连'
         if not self.feed.ctrl and now>=self.next_start:
