@@ -48,9 +48,18 @@ def retry_boxes(slot):
 RESULT_BOXES = frozenset(b for slot in range(3) for b in retry_boxes(slot))
 
 
+def category_picture(text):
+    # The answer may name the category instead of repeating the question.
+    from game_rules import CATS
+    text = norm(text)
+    return next((c for c in CATS if text in (
+        f"已揭示{c}品类下全部藏品的完整信息", f"已揭示{c}品类下所有藏品的完整信息")),None)
+
+
 def retry_result(im, slot, expected, read, audit):
     words = read(im, list(retry_boxes(slot)))
     hits = []
+    categories = []
     for (head, conf), (tail, quality) in zip(words[::2], words[1::2]):
         if conf < .78 or "?" in norm(head):
             continue
@@ -63,6 +72,10 @@ def retry_result(im, slot, expected, read, audit):
                 text = head.rsplit("为", 1)[0] + wrapped
             else:
                 text += tail
+        category = category_picture(text)
+        if category and expected in (None,5004):
+            categories.append(category)
+            continue
         result = identify(text)
         if not result or expected and expected != result[0]:
             continue
@@ -72,6 +85,9 @@ def retry_result(im, slot, expected, read, audit):
         hits.append(result)
     audit.setdefault("clue_retry", []).append(dict(
         slot=slot+1, expected=expected, count=len(hits), conflict=len(set(hits))>1))
+    if len(categories)==2 and categories[0]==categories[1]:
+        audit["picture_category"]=categories[0]
+        return 5004,None
     if len(hits) == 2 and hits[0] == hits[1]:
         return hits[0]
 

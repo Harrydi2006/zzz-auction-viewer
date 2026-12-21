@@ -73,7 +73,35 @@ def test_purchase():
     assert "slot" not in run(8,0,key=2)
 
 
+def test_missing_card_name():
+    from recognition.pictures import displayed_pictures
+    from recognition.cards import retry_result
+    from item_fingerprint import Identity
+    identity=Identity()
+    tile=dict(x=0,y=4,w=3,h=2,q="A",c="日用服饰")
+    identity.boxes=[dict(tile)]
+    offer=dict(id=None,given=True)
+    audit={}
+    def visible(phase="pub", confirmed=False):
+        return displayed_pictures([tile],identity,[offer],phase,confirmed,audit)
+    assert visible()==[tile] and audit["visible_pictures"]["unread"]
+    assert not visible("lot")
+    offer["given"]=False
+    assert not visible()
+    offer.update(id=5004,given=True)
+    assert visible(confirmed=True)==[tile] and not visible()
+    identity.boxes[0]["q"]="S"
+    assert not visible(confirmed=True)
+    def lines(cat):
+        return [(f"已揭示{cat}品类下全部藏品的",.98),("完整信息",.98)]
+    def retry(cat):
+        return retry_result(None,0,None,lambda *_:lines("日用服饰")+lines(cat),{})
+    assert retry("日用服饰")== (5004,None)
+    assert retry("工业物资") is None
+
+
 if __name__=="__main__":
+    test_missing_card_name()
     test_receipts()
     test_preview()
     test_purchase()

@@ -42,6 +42,20 @@ def test_oriented_grades():
     assert position.complete_grades(out) == out
 
 
+def test_inferred_grade_is_not_a_picture_receipt():
+    from recognition.pictures import displayed_pictures
+
+    known = {"x": 0, "y": 0, "w": 3, "h": 4, "q": "S", "c": "收藏纪念"}
+    unknown = {k: v for k, v in known.items() if k != "q"}
+    observed = [unknown]
+    calibrated = position.complete_grades(observed)
+    assert calibrated == [known] and "q" not in unknown
+    identity = SimpleNamespace(boxes=[known], disputed=set(), locked=set())
+    offers = [{"given": True}]
+    assert not displayed_pictures(observed, identity, offers, "pub", False, {})
+    assert displayed_pictures([known], identity, offers, "pub", False, {}) == [known]
+
+
 def test_venue_inputs():
     tiles = [
         {"x": 0, "y": 0, "w": 3, "h": 4, "c": "收藏纪念"},
@@ -103,6 +117,7 @@ def test_venue_inputs():
 
 if __name__ == "__main__":
     test_oriented_grades()
+    test_inferred_grade_is_not_a_picture_receipt()
     test_venue_inputs()
     print(
         "PASS grade inference, orientation, evidence identity and venue-specific weights"

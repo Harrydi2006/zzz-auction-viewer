@@ -1,4 +1,4 @@
-"""Receipt-scoped second pass. Pixels and catalogue scores stay in memory."""
+"""Recheck confirmed outlines after a visible reveal. Log scores, never pixels."""
 from collections import deque
 
 import cv2 as cv
@@ -115,8 +115,27 @@ def inspect_pictures(grid, targets, cache, diagnostics=None):
     return found
 
 
+def displayed_pictures(tiles, identity, offers, phase, confirmed, audit):
+    """A flipped public card can have unreadable text. Never invent a receipt."""
+    from item_fingerprint import locate
+    unknown = phase == "pub" and any(o.get("given") and not o.get("id")
+                                    and o.get("source", phase) == phase for o in offers)
+    if not (unknown or confirmed):
+        return []
+    # Require independent agreement between the live artwork component and
+    # the stable board. A previously known outline can also turn face up.
+    boxes = {(locate(t),t.get("q")) for t in identity.boxes}
+    visible = [t for t in tiles if t.get("q") and t.get("w") and t.get("h")
+               and not t.get("dashed") and not t.get("region")
+               and (locate(t),t["q"]) in boxes and locate(t) not in identity.disputed]
+    if visible:
+        audit["visible_pictures"] = dict(candidates=len(visible),unread=unknown,
+            locked=sum(locate(t) in identity.locked for t in visible))
+    return [t for t in visible if locate(t) not in identity.locked]
+
+
 class PictureReview:
-    """Only receipt-bound locations may survive the menu boundary."""
+    """Follow verified reveal locations briefly across menu boundaries."""
     def __init__(self):
         self.diagnostics = []
         self.frames = deque(maxlen=5)
