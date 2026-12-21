@@ -470,6 +470,18 @@ class Reader:
     if ART and verified and self.room and (marks or self.pictures.receipt):
         self.pictures.observe(self.identity,grid,now,self.current,receipt,marks,self.audit)
     items=self.reveal_info(self.current).get('reveal',{}).get('items',[]) if pulse and verified else ()
+    if (pulse and verified and CARDS[self.clue]['f']==2 and CARDS[self.clue]['args'][0] in (6,7)
+            and self.phase_base and (self.hero!=2 or self.skill.closed=='CBA'[:r])):
+        missing=CARDS[self.clue]['args'][1]-len(items)
+        if missing>0 and len(self.book.entries[receipt].get('marks',()))<=len(items):
+            reviewed=self.board_state.review_categories(im,receipt,self.phase_base,self.current,
+                missing,now,cards.category,self.audit,require_grade=CARDS[self.clue]['args'][0]==7)
+            if reviewed is not self.current:
+                self.current=reviewed
+                tracker=self.skill.objects if self.hero==2 else self.generic
+                tracker.confirmed=reviewed;tracker.pending=None
+                if self.hero==2:self.skill.confirmed=reviewed;self.skill.revision=None
+                items=self.reveal_info(reviewed)['reveal']['items']
     if items and receipt in self.book.entries and CARDS[self.clue]['f']!=8:
         # Record what the grid actually revealed before pricing finishes.
         # Feedback checks these fields against the priced tiles later.
@@ -1065,7 +1077,7 @@ class Reader:
                 if CARDS[k]['f']==3:
                     view['reason']=f'格盘已读 {n} 件 · 含此前已知轮廓' if n else '尚未确认该品质轮廓'
                 elif target and n<target:
-                    view['reason']=f'已确认新增 {n}/{target} 件 · 正在核对其余标记'
+                    view['reason']=f'已确认新增 {n}/{target} 件 · 其余 {target-n} 件未确认'
                 else:
                     view['reason']=f'新增识别 {n} 件 · '+(desc or (f'本次揭示 {target} 件' if target else '已读轮廓')) if n else '核对中 · 已知标记可能重复'
             else:view['reason']='正在核对格盘上的新增信息'
@@ -1508,7 +1520,7 @@ class Reader:
                 detail=f"格盘已读 {len(reveal['items'])} 件 · 含此前已知轮廓"
             if reveal and reveal['id']==obtained and reveal['expected']:
                 n=len(reveal['items']);target=reveal['expected']
-                detail=f'确认新增 {n}/{target} 件 · '+('已计入格盘' if n>=target else '正在核对其余标记')
+                detail=f'确认新增 {n}/{target} 件 · '+('已计入格盘' if n>=target else f'其余 {target-n} 件未确认')
             entry=self.book.entries.get((phase,r,obtained),{})
             pictures=entry.get('pictureMarks')
             if not ART and 'p' in reveal_fields(obtained):

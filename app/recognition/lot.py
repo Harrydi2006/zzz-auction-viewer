@@ -132,4 +132,8 @@ class Lot:
                         reason="按上限减当前报价排序 · 已领拍勿换卡")
         elif passing and not view.get('partial'):
             view.update(lotSkip=True,title="三张均不跟",reason="当前报价已达到各自上限")
+        elif (audit.get("lot_live") and not audit.get("lot_retry")
+              and len(view.get("cards", ())) == 3 and all(c.get("fee") for c in view["cards"])):
+            view.update(lotOwnerUnknown=True, title="领拍状态待确认",
+                        reason="三张报价已读 · 已领拍勿加价或换卡")
         return view

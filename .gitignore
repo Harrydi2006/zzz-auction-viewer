@@ -168,6 +168,7 @@ runtime/
 !/trained/position_pressure.npz
 !/test_complete_reveals.py
 !/test_rush_resume.py
+!/test_clue_review.py
 !/trained/cells.npz
 !/trained/edges.npz
 !/trained/vectors.npz

@@ -54,7 +54,7 @@ def display_fields(x):
         out.pop("partial",None)
         if not x.get('partial') and x.get('mode')=='pass':
             out["lotSkip"]=True
-        if not x.get("partialPrices") and not x.get("lotPending") and not x.get("slot") and not x.get('lotPriority'):
+        if not x.get("partialPrices") and not x.get("lotPending") and not x.get("slot") and not x.get('lotPriority') and not x.get('lotOwnerUnknown'):
             out.update(mode="read",title="三张均不跟" if out.get('lotSkip') else "核对线索报价",
                        reason="达到上限" if out.get('lotSkip') else "核对新价，暂不换卡")
         if out.get("slot"):
@@ -456,6 +456,8 @@ class HUD(Paint):
                 reason=f"优先第 {x['slot']} 张 · 领先时勿加"
             elif x.get('lotPriority'):
                 reason=f"未领拍优先第 {x['lotPriority']} 张 · 已领拍勿换卡"
+            elif x.get('lotOwnerUnknown'):
+                reason='领拍状态待确认 · 勿加价或换卡'
             elif x.get('clueConsensus') and not x.get('lotSkip'):
                 reason='线索收益待确认 · 暂观望'
             elif x.get('lotSkip'):
@@ -463,7 +465,7 @@ class HUD(Paint):
             else:
                 reason='核对新价 · 暂不换卡'
             note='按上限减当前报价排序' if not x.get('lotPending') else '等待结果，勿重复出价'
-            if x.get('partialPrices') and not x.get('lotPending'):
+            if (x.get('partialPrices') or x.get('lotOwnerUnknown')) and not x.get('lotPending'):
                 note=x.get('reason','')
             if x.get('lotUncertain') and not x.get('lotPending'):
                 note='报价仍在估值误差范围内 · 已领拍勿加'

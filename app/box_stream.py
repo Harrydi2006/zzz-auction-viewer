@@ -162,17 +162,40 @@ def stream_part(p, bank, values, evidence):
 _plan = None
 
 
-_floor = _boost = None
+_floor = _boost = _live_menu = None
+
+
+def publish_menu(shared, generation, menu):
+    # Single writer. Invalidate before changing fields, publish the tag last.
+    shared[0] = 0
+    if not isinstance(menu, tuple) or len(menu) != 5:
+        return
+    rnd, cards, reach, spent, phase = menu
+    if phase not in ("buy", "lot") or not 1 <= len(cards) <= 3 or len(reach) != 3:
+        return
+    shared[1:] = [rnd, spent, int(phase == "lot"), *reach, *cards, *([0]*(3-len(cards)))]
+    shared[0] = generation
+
+
+def current_menu(generation):
+    if _live_menu is None or _live_menu[0] != generation:
+        return
+    rnd, spent, lot, *fields = _live_menu[1:]
+    if _live_menu[0] == generation and generation == epoch.value:
+        return (int(rnd), tuple(int(k) for k in fields[3:] if k),
+                tuple(fields[:3]), int(spent), "lot" if lot else "buy")
+
 _fast = 0
 
 
-def init_worker(generation, plan=None, floor=None, boost=None, fast=0, shared=None):
+def init_worker(generation, plan=None, floor=None, boost=None, fast=0, shared=None, live_menu=None):
     if shared:
         from valuation.accelerator import connect
         connect(shared)
     global _floor, _boost, _fast
     _floor, _boost, _fast = floor, boost, 0
-    global epoch, _plan
+    global epoch, _plan, _live_menu
+    _live_menu = live_menu
     epoch = generation
     _plan = plan
     if os.name == "nt":
@@ -265,6 +288,17 @@ def sample(job, seed, size, timing=None, *, compact=False):
             return (signature(p),), {}
         part = stream_part(p,bank,values,evidence)
         quotes = {}
+        quote_generation = generation
+        # A price-only solve can finish after the cards appear. Only attach
+        # the live menu to an identical evidence pool with identical gates.
+        if (compact and timing is not None and menu is None and _floor is not None
+                and generation >= _floor.value and generation != epoch.value
+                and not (room == NEWCOMER_RULES.name and getattr(evidence, "closed", "") == "CB")):
+            quote_generation = epoch.value
+            menu = current_menu(quote_generation)
+            checkpoint()
+            if menu:
+                timing["quoteGeneration"] = quote_generation
         if menu:
             if expected and route_check(part[0], expected, evidence.reveal.categories)[1]:
                 # Preserve the original batch for rejection accounting. Its
@@ -276,7 +310,7 @@ def sample(job, seed, size, timing=None, *, compact=False):
                 p = scene_live.apply(bank, p, evidence)
             rnd, cards, reach, spent, _ = menu
             start = time.perf_counter()
-            quote_token = obsolete.set(lambda: generation != epoch.value)
+            quote_token = obsolete.set(lambda: quote_generation != epoch.value)
             p.update(_paired=True,_drawSeed=seed,_menuPhase=menu[-1],_detailCard=cards[0] if len(cards)==1 else None)
             try:
                 for k in cards:
@@ -689,7 +723,7 @@ def cost_report(costs, merged_cpu, routes, running):
         gain = float(merged_cpu["gain",routes.selected])
         out.update(workerEssGain=round(gain,2),essPerCpuSecond=round(gain/costs["cpu"],2))
     out.update(gpuWeightCalls=costs["gpuWeightCalls"], nativeBatches=costs["nativeBatches"],
-               inFlight=running, carriedJobs=costs["carriedJobs"], fastJobs=costs["fastJobs"],
+               inFlight=running, carriedJobs=costs["carriedJobs"], carriedQuotes=costs["carriedQuotes"], fastJobs=costs["fastJobs"],
                selectedCpuMs=round(merged_cpu[routes.selected]*1000, 2))
     return out
 
@@ -750,6 +784,7 @@ class Stream:
         self.slow = 0
         self.stats = self.fees = None
         self.epoch = self.ctx.RawValue("q", 0)
+        self.live_menu = self.ctx.RawArray("d", 10)
         self.request = self.latest = self.error = None
         self.extra = deque(maxlen=8)
         self.match = 0
@@ -937,6 +972,7 @@ class Stream:
             if not (sig and self.request and self.request[:2] == (key, sig)):
                 self.floor.value = self.epoch.value + 1
             self.epoch.value += 1
+            publish_menu(self.live_menu, self.epoch.value, menu if sig else None)
             self.latest = (self.epoch.value, carry) if carry else None
             self.request = (
                 key,
@@ -975,7 +1011,7 @@ class Stream:
             self.workers,
             mp_context=self.ctx,
             initializer=init_worker,
-            initargs=(self.epoch,self.plan,self.floor,self.boost,self.fast,self.gpu.shared if self.gpu else None),
+            initargs=(self.epoch,self.plan,self.floor,self.boost,self.fast,self.gpu.shared if self.gpu else None,self.live_menu),
         )
         pending = {}
         current = mix = None
@@ -1077,6 +1113,7 @@ class Stream:
                     last_stats = 0
                     priority = None
                     published = failures = 0
+                    priced_cards = set()
                     pair = deque()
                     pair_count = split_count = completed_count = 0
                     costs = Counter()
@@ -1183,11 +1220,14 @@ class Stream:
                     completed_count += 1
                     try:
                         result, timing = f.result()
+                        quoted = timing.pop("quoteGeneration", None)
                         costs.update(timing)
                         costs["queueAndTransfer"] += max(0, time.perf_counter()-sent-timing["worker"])
                         if result and source != generation:
-                            # Same evidence, different menu. Drop every stale offer.
-                            result = (result[0], {})
+                            if quoted != generation:
+                                result = (result[0], {})
+                            elif result[1]:
+                                costs["carriedQuotes"] += 1
                             costs["carriedJobs"] += 1
                     except Exception as exc:
                         routes.reject("worker_"+type(exc).__name__)
@@ -1240,14 +1280,18 @@ class Stream:
                         continue
                     if route!=routes.selected:
                         priority=None
+                        priced_cards.clear()
                         published=0
                     route=routes.selected
                     mix=routes.pools[route]
                     quotes=routes.quotes.get(route,[])
                     now = time.monotonic()
-                    if mix.count < 2 or now - published < (
-                        .45 if self.transition else 1.4 if mix.streak >= 3 else 0.55
-                    ):
+                    # A stable box can still be waiting for its first usable
+                    # card comparisons. Bypass display throttling once per card.
+                    card_ready = (menu and batch and any(k not in priced_cards and
+                             sum(k in q for q in quotes) >= 3 for k in batch))
+                    interval = .45 if self.transition else 1.4 if mix.streak >= 3 else .55
+                    if mix.count < 2 or (not card_ready and now - published < interval):
                         continue
                     if requires_pool_gate(route) and np.any(mix.effective() < (32,12)):
                         continue
@@ -1266,6 +1310,8 @@ class Stream:
                     if route in routes.resumed:
                         box["progress"]["resumedQuotes"] = routes.resumed[route]
                     prices = publish_quotes(box, menu, quotes)
+                    if prices:
+                        priced_cards.update(prices)
                     if prices and self.fees and menu == self.fees[0]:
                         from refine import priority_card
                         priority = priority_card(menu, prices, self.fees[1])

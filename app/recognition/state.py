@@ -74,6 +74,7 @@ class BoardState:
         self.pulse = OutlinePulse()
         self.observations = Observations()
         self.borders = Observations()
+        self.glyphs = Observations(horizon=6)
         self.objects = {}
         self.footprints = {}
 
@@ -140,6 +141,43 @@ class BoardState:
             audit["retained_sticker"] = True
             return True
         return False
+
+    def review_categories(self, im, receipt, base, tiles, remaining, now, read, audit, *, require_grade=False):
+        """Check centres missed by the joint outline/category detector."""
+        from .evidence import mask, bounds
+
+        votes = self.glyphs
+        if votes.epoch == receipt and votes.frames:
+            if len(votes.frames) >= 6 or now - votes.frames[-1][0] < .12:
+                return tiles
+
+        def eligible(t):
+            return (t.get("w") and t.get("h") and not any(t.get(k)
+                    for k in ("c", "region", "dashed", "itemId", "picture")))
+
+        known = {mask(t): t.get("q") for t in base if eligible(t)}
+        hits = {}
+        for t in tiles:
+            if not eligible(t) or (require_grade and not t.get("q")):
+                continue
+            pos = mask(t)
+            if pos not in known or known[pos] != t.get("q"):
+                continue
+            if any(other is not t and mask(other) & pos for other in tiles):
+                continue
+            cat = read(im, t)
+            if cat and bounds(t.get("q"), cat, t["w"], t["h"]):
+                hits[pos] = cat
+        votes.observe(hits.items(), receipt, now)
+        audit["category_review"] = dict(attempt=len(votes.frames), hits=len(hits), missing=remaining)
+        # Never select an arbitrary subset of competing marks.
+        if not hits or len(hits) > remaining:
+            return tiles
+        accepted = {pos: c for pos, c in votes.categories() if hits.get(pos) == c}
+        if not accepted:
+            return tiles
+        audit["category_review"]["added"] = len(accepted)
+        return [dict(t, c=accepted[mask(t)]) if mask(t) in accepted else t for t in tiles]
 
     def commit(self, grid, key, now, items, verified):
         if verified and items:
