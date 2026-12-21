@@ -189,3 +189,7 @@ runtime/
 !/trained/z_catalog.npz
 !/trained/z_poses.npz
 !/trained/names.json
+
+!/app/match_diagnostic.py
+!/app/replay_diagnostic.py
+!/test_match_diagnostic.py

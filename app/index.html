@@ -92,6 +92,10 @@ h2 small{font-size:12px;font-style:normal;font-weight:500;margin-left:5px;-webki
 .card i{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:#101012;color:white;font:italic 900 20px var(--digits);border:2px solid #656568;flex-shrink:0}
 .card strong{display:block;font-size:15px}.card b{margin-left:auto;white-space:nowrap}.card small{display:block}
 .card.chosen{border-color:var(--amber)}.chosen i{background:var(--amber);color:#181819;border-color:#fff4aa}
+#games{flex:1 1 265px;max-width:100%}
+#exportGame{color:#161616;background:var(--amber)}
+#exportStatus:empty{display:none}
+#exportStatus{color:var(--amber)}
 #logbook,#guide,details{padding:13px 18px}
 summary{cursor:pointer;list-style:none;font-size:15px;display:flex;align-items:center}summary::-webkit-details-marker{display:none}
 summary:after{content:"";width:7px;height:7px;border:solid #eee;border-width:0 2px 2px 0;transform:rotate(45deg);margin-left:auto;margin-right:5px}details[open]>summary:after{transform:rotate(225deg)}
@@ -216,7 +220,10 @@ summary:after{content:"";width:7px;height:7px;border:solid #eee;border-width:0 2
 <div id="stockStats"></div><div id="stockList" aria-live="polite"></div>
 <p class="tip">每箱出现至少一件的估计概率。同箱重复按一局计，件数单列。出现局数仅含已确定的名称。带范围的记录存在同价候选，范围表示身份不同造成的估计差异。以 8 局权重平滑，未见过也可能出现。残缺记录只用于相同品质和尺寸下的单品估价。</p></details>
 <details id="logbook"><summary>对局日志</summary>
-<div class="toolbar"><select id="games" aria-label="按开始时间选择对局"></select><button id="reload">刷新</button></div>
+<div class="toolbar"><select id="games" aria-label="按开始时间选择对局"></select><button id="reload">刷新</button>
+<button type="button" id="exportGame" disabled>导出本局诊断包</button></div>
+<small>只导出所选对局的线索、格盘数据、估值和耗时，不含截图或账号。文件保存在本机，不会上传。</small>
+<p id="exportStatus" role="status"></p>
 <p id="gameSummary"></p><section id="gridTape" hidden>
 <div class="tapeHead"><h2>拍卖格盘回放</h2><span id="gridTotal"></span></div>
 <div class="tapeCols">
@@ -266,10 +273,31 @@ const flags={hold:'跳价，暂不跟拍',withdraw:'旧报价已撤回',stale:'�
 function duration(t){return Math.floor(t/60000)+':'+String(Math.floor(t/1000)%60).padStart(2,'0')+'.'+Math.floor(t%1000/100)}
 const stages={idle:'等待界面',buy:'买线索',pub:'公开线索',lot:'竞线索',bid:'终拍',settle:'结算'};
 let requestNo=0;
+let exporting=false;
+function updateExport(){
+ el('exportGame').disabled=exporting||!el('games').value
+}
+el('exportGame').onclick=async()=>{
+ const id=el('games').value;
+ if(exporting||!id)return;
+ exporting=true;updateExport();
+ const status=el('exportStatus');
+ set(status,'正在整理 '+nameOf(id)+' 的记录…');
+ try{
+  const res=await fetch('/diagnostic',{method:'POST',body:id,headers:{'X-Viewer-Key':key},cache:'no-store',signal:AbortSignal.timeout(60000)});
+  if(!res.ok)throw Error(res.status===404?'该局记录已移除，请刷新。':res.status===422?'暂无可用帧或记录过大，请检查日志。':'无法导出，请检查助手是否仍在运行。');
+  const url=URL.createObjectURL(await res.blob()), a=document.createElement('a');
+  a.href=url;a.download='Auction-Diagnostic-'+crypto.randomUUID().slice(0,8)+'.json';
+  document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+  set(status,nameOf(id)+' 已生成诊断包，请查看浏览器下载记录。对局进行中只包含已写入的记录。')
+ }catch(e){set(status,e.name==='TimeoutError'?'整理超时，请稍后再试。':e.message)}
+ finally{exporting=false;updateExport()}
+};
 async function reloadGames(){
  const games=el('games'),lastId=games.value;const result=await post('history');
  games.replaceChildren();for(const id of result.games)games.add(new Option(nameOf(id),id));
  if(result.games.includes(lastId))games.value=lastId;
+ updateExport();
  el('archivePlot').hidden=true;
  if(!games.length){set(el('gameSummary'),'还没有本机日志。首次共享后自动记录。');el('timeline').replaceChildren();return}
  await loadGame()
@@ -516,8 +544,12 @@ async function loadGame(){
 }
 function logError(){el('timeline').replaceChildren();set(el('gameSummary'),'读取日志失败，请稍后刷新。')}
 el('logbook').ontoggle=()=>{if(el('logbook').open)reloadGames().catch(logError);else{requestNo++;resetTape()}};
-el('games').onchange=()=>loadGame().catch(logError);
+el('games').onchange=()=>{updateExport();set(el('exportStatus'),'');loadGame().catch(logError)};
 el('reload').onclick=()=>reloadGames().catch(logError);
+if(location.hash==='#logbook'){
+ const book=el('logbook');
+ document.querySelector('header').after(book);book.open=true
+}
 const cash=n=>n==null?'—':n>=10000?+(n/10000).toFixed(2)+' 万':n.toLocaleString('zh-CN');
 const wan=n=>+(n/10000).toFixed(3), pct=p=>p>0&&p<.001?'<0.1%':p<1-1e-9&&p>.999?'>99.9%':+(p*100).toFixed(1)+'%';
 const set=(a,t)=>{if(a.textContent!==t)a.textContent=t};

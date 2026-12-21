@@ -48,7 +48,7 @@ class Panel:
                 if self.path!='/':return self.send({},status=404)
                 self.send(source,'text/html')
             def do_POST(self):
-                if self.path in ('/history','/review','/stock','/grid'):return super().do_POST()
+                if self.path in ('/history','/review','/stock','/grid','/diagnostic'):return super().do_POST()
                 if (self.path!='/live' or self.headers.get('Host')!=start.HOST or
                     self.headers.get('Origin')!=start.URL or self.headers.get('X-Viewer-Key')!=start.token):
                     return self.send({},status=403)
@@ -71,10 +71,10 @@ class Panel:
             self.focus_until=0.
     def focused(self):
         return time.monotonic()<self.focus_until
-    def show(self):
+    def show(self,logs=False):
         # Cover the browser activation gap before the initial poll.
         self.focus_until=time.monotonic()+2
-        start.open_panel()
+        start.open_panel(logs=logs)
     def close(self):
         self.http.shutdown()
         self.http.server_close()

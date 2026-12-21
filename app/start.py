@@ -85,7 +85,7 @@ class Handler(BaseHTTPRequestHandler):
             from stock import ROOMS
             ledger=archive(log.folder)
             return self.send({'rooms':[ledger.before('9999',r).show() for r in ROOMS.values()]})
-        if self.path in ('/history','/review'):
+        if self.path in ('/history','/review','/diagnostic'):
             try:
                 files=journal.paths(log.folder)
                 if self.path=='/history':
@@ -94,6 +94,13 @@ class Handler(BaseHTTPRequestHandler):
                 if not journal.NAME.fullmatch(game):return self.send({},status=400)
                 path=next((p for p in files if p.stem==game),None)
                 if not path:return self.send({},status=404)
+                if self.path=='/diagnostic':
+                    from match_diagnostic import export_match
+                    if not path.is_file() or path.is_symlink():return self.send({},status=404)
+                    try:
+                        return self.send(export_match(path, bool(log.file and log.id==game)))
+                    except (ValueError,RecursionError):
+                        return self.send({},status=422)
                 value=journal.replay(path,include_board=True)
                 if log.file and log.id==game:
                     value['end']='active'
@@ -145,13 +152,14 @@ class Handler(BaseHTTPRequestHandler):
                 run_id=None;reader.reset()
             out.update(seq=log.seq,journal=log.status())
             return self.send(out)
-def open_panel():
+def open_panel(logs=False):
+    address=URL+('/#logbook' if logs else '/')
     for root in ('ProgramFiles(x86)','ProgramFiles','LOCALAPPDATA'):
         exe=Path(os.environ.get(root,''))/'Microsoft/Edge/Application/msedge.exe'
         if exe.is_file():
-            subprocess.Popen([str(exe),'--app='+URL+'/','--window-size=620,900'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            subprocess.Popen([str(exe),'--app='+address,'--window-size=620,900'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
             return
-    webbrowser.open(URL+'/')
+    webbrowser.open(address)
 def main():
     global last
     launch='--headless'not in sys.argv

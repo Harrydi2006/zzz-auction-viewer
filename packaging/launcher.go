@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -144,6 +145,17 @@ func mainTask() error {
 	}
 	if len(os.Args) == 2 && os.Args[1] == "--check" {
 		return run(dest, "check.py")
+	}
+	if len(os.Args) == 2 && strings.EqualFold(filepath.Ext(os.Args[1]), ".json") {
+		filename, err := filepath.Abs(os.Args[1])
+		if err != nil {
+			return err
+		}
+		err = run(dest, "app/replay_diagnostic.py", filename)
+		fmt.Println("按回车关闭。")
+		var line string
+		fmt.Scanln(&line)
+		return err
 	}
 	fmt.Println("正在启动拍卖助手…")
 	cmd := exec.Command(filepath.Join(dest, "runtime", "pythonw.exe"), "-B", "-E", "-s", "-X", "utf8", filepath.Join(dest, "app", "desktop.py"))

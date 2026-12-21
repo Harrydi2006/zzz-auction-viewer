@@ -237,10 +237,10 @@ class Viewer:
         if key=='zero' and (self.latest.get('allowZero') or self.latest.get('feeSource')=='confirmed_zero'):
             self.worker.commands.send(self.latest.get('match'),'zero')
             self.worker.change(self.worker.enabled)
-        if key=='details':
+        if key in ('details','logs'):
             from details import Panel
             if not self.panel:self.panel=Panel(self.rounds,self.detail_snapshot)
-            self.panel.show()
+            self.panel.show(logs=key=='logs')
         if key=='prefs':
             self.strip.before=self.strip.expanded
             self.strip.expanded=True
@@ -355,7 +355,7 @@ class Viewer:
                      and self.latest.get('title') in ('已暂停','等待《绝区零》','等待切回游戏','已连接游戏','等待下一局','发现拍卖界面'))
             if compact:
                 x,y,w,h,s=loc
-                W,H=round(368*s),round(38*s)
+                W,H=round(420*s),round(38*s)
                 loc=(x+(w-W)//2 if box else x+w-W,y,W,H,s)
             if self.strip.menu:
                 preview=LABELS[tuple(NOTES)[self.demo%len(NOTES)]]

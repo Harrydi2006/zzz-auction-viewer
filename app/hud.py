@@ -374,7 +374,7 @@ def base(w,h):
 
 class HUD(Paint):
     def __init__(self,compact=False,expanded=False,hover=None):
-        self.w,self.h=(368,38) if compact else (632,304 if expanded else 132)
+        self.w,self.h=(420,38) if compact else (632,304 if expanded else 132)
         super().__init__(base(self.w,self.h).copy())
         self.hover=hover;self.buttons=[]
     def button(self,x,y,w,name,label,icon='',active=False,h=25,alert=False):
@@ -408,13 +408,15 @@ class HUD(Paint):
         controls=[('expand','收起' if self.h>132 else '展开'),('refresh','刷新'),
                   ('details','详情'),('pause','继续' if paused else '暂停'),('prefs','设置')]
         for i,(cmd,label) in enumerate(controls):
-            if cmd=='refresh' and not can_refresh:continue
+            if cmd=='refresh' and not can_refresh:
+                if settings:continue
+                cmd,label='logs','日志'
             self.button(318+56*i,6,50,cmd,label,active=(cmd=='pause' and paused or cmd=='prefs' and settings))
         self.button(598,6,28,'exit','','exit',alert=True)
     def standby(self,title,paused):
         self.logo(21,19)
         self.txt(40,19,title,13,YELLOW if paused else WHITE,'bold',123,'l',True)
-        for a,w,cmd,label,icon in [(176,49,'expand','展开',''),(227,49,'details','详情',''),(278,54,'pause','继续' if paused else '暂停','play' if paused else 'pause'),(334,27,'exit','','exit')]:
+        for a,w,cmd,label,icon in [(176,49,'expand','展开',''),(227,49,'details','详情',''),(278,50,'logs','日志',''),(330,54,'pause','继续' if paused else '暂停','play' if paused else 'pause'),(386,27,'exit','','exit')]:
             self.button(a,6.5,w,cmd,label,icon,cmd=='pause' and paused,alert=cmd=='exit')
     def tag(self,label,colour=YELLOW,width=89):
         self.poly([(18,49),(19+width,49),(13+width,73),(12,73)],BLACK)

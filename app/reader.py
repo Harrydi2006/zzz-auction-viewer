@@ -554,6 +554,13 @@ class Reader:
         return False
     return True
  def update(self,im):
+    started=perf_counter()
+    try:return self._update_value(im)
+    finally:
+        elapsed=round(1000*(perf_counter()-started))
+        self.audit['valuationCallMs']=self.audit.get('valuationCallMs',0)+elapsed
+
+ def _update_value(self,im):
     self.diagnostic_stage="valuation"
     closed=''
     if self.hero==2:
@@ -605,6 +612,7 @@ class Reader:
     self.audit.pop("skill_categories",None)
     self.audit.pop("random_grades",None)
     self.audit.update(evidence.reveal.fields())
+    self.audit['valuation_input']=dict(closed=evidence.closed,confirmed=evidence.confirmed,scene=evidence.scene)
     key=evidence.key
     if covered:
         if key!=self.key:

@@ -89,6 +89,8 @@ def check():
         strip = desktop.Strip(root, lambda *args: None)
         strip.compact("Self-test", False)
         assert strip.photo is not None
+        assert any(cmd=="logs" for *_,cmd in strip.buttons)
+        assert b'/diagnostic' in details.page()
         root.destroy()
         print("Native overlay render OK")
 
