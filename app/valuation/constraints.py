@@ -656,16 +656,28 @@ def draw(scope, slots, ids, at, assigned, weights, rng, rep=12, fixed=False, *, 
         memo[s] = value
         return value
 
-    try:
-        # Broad, unknown category counts can make exact mass enumeration
-        # prohibitive. Propose only reachable branches, correcting every
-        # proposal probability in the particle weight. No synthetic totals.
-        guide = unknown and sum(len(key) * len(goals) for key, goals in groups) > 3500
-        if guide:
-            slots.stochastic = True
+    # Broad, unknown category counts can make exact mass enumeration
+    # prohibitive. Propose only reachable branches, correcting every
+    # proposal probability in the particle weight. No synthetic totals.
+    guide = unknown and sum(len(key) * len(goals) for key, goals in groups) > 3500
+    if guide:
+        slots.stochastic = True
+
+    def solve(engine=None):
+        nonlocal budget, allocated
         for (pools, goals), rows in groups.items():
             checkpoint()
-            spec = intern(pools)
+            if engine:
+                values = engine.evaluate(pools, goals, fixed or guide)
+                if guide:
+                    goals = tuple(g for g,hit in zip(goals,values) if hit)
+                    if not goals:
+                        continue
+                else:
+                    cdf = tuple(accumulate(values))
+                    if not cdf[-1]:
+                        continue
+            spec = None if engine else intern(pools)
             if (fixed or guide) and budget < 500000:
                 reachable.cache_clear()
                 state.cache_clear()
@@ -676,16 +688,22 @@ def draw(scope, slots, ids, at, assigned, weights, rng, rep=12, fixed=False, *, 
             if single and allocated+(1+max_goal)*len(pools)>12500000:
                 table.cache_clear()
                 allocated=0
-            if guide:
+            if guide and not engine:
                 goals = tuple((n, s) for n, s in goals if reachable(spec, n) >> s & 1)
                 if not goals:
                     continue
+            if guide:
                 probs = [sum(pr for d, pr, *_ in buckets[k][1] if d) for k in pools]
                 mu = sum(probs)
                 var = max(1.0, sum(p * (1 - p) for p in probs))
                 mix = np.array([np.exp(-0.5 * (n - mu) ** 2 / var) + 0.001 for n, s in goals])
                 mix /= mix.sum()
                 cdf = mix.cumsum()
+            if engine:
+                draws = rng.random((len(rows), 1 + len(pools) * 2))
+                engine.sample(pools,goals,rows,draws,cdf,mix if guide else None,out,ratio)
+                continue
+            if guide:
                 draws = rng.random((len(rows), 1 + length[spec] * 2))
                 for (i, positions), u in zip(rows, draws):
                     choice = bisect_right(cdf, u[0])
@@ -751,6 +769,23 @@ def draw(scope, slots, ids, at, assigned, weights, rng, rep=12, fixed=False, *, 
                     raise AssertionError("unmatched residual")
                 ratio[i] = cdf[-1]
         return out, ratio
+
+    try:
+        # Leave the signed lattice, dense sums and the support gates intact.
+        # Only replace the count/sum fallback, including fixed memberships.
+        if (native and not single and (unknown or fixed)
+                and hasattr(kernels.lib, "residual_prices") and isinstance(rng,np.random.Generator)):
+            saved = rng.bit_generator.state
+            try:
+                depth = (4 if compressed else 7) if guide else 0
+                return solve(kernels.Residual(groups, buckets, max_goal, depth, budget))
+            except (kernels.ResidualFallback, MemoryError):
+                # Workspace errors may follow completed draws. Limit and
+                # cancellation must instead propagate at their original point.
+                rng.bit_generator.state=saved
+                out[:]=ids
+                ratio.fill(0)
+        return solve()
     finally:
         table.cache_clear()
         state.cache_clear()

@@ -144,6 +144,8 @@
 !/cuda/contour.cu
 !/requirements.txt
 !/rust/kernels.rs
+!/rust/residual.rs
+!/test_residual_prices.py
 .venv/
 __pycache__/
 logs/
