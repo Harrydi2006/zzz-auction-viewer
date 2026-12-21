@@ -21,7 +21,7 @@ BUNDLED = {
     n
     for n in FULL
     if Path(n).name
-    in ("now59a.npz", "contour_v2.npz", "auction_cpu.dll", "contour_cuda.ptx")
+    in ("regions.npz", "vectors.npz", "cells.npz", "edges.npz", "now59a.npz", "contour_v2.npz", "auction_cpu.dll", "contour_cuda.ptx")
 }
 LOCAL.update(BUNDLED)
 TRAINED = {

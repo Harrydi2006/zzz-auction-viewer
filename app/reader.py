@@ -1,5 +1,5 @@
 """Local-only display advice. Image archives are opt-in."""
-from profile_mode import LOCAL, ART
+from profile_mode import ART
 import os,time,re
 from time import perf_counter, thread_time
 os.environ.setdefault('OMP_NUM_THREADS','1')
@@ -69,9 +69,9 @@ class Reader:
     self.stream=None
     self.refiner=Refinement()
     self.support=Support()
-    self.receipt_markers=None if LOCAL else (ref(274),ref(630))
-    self.receipt_titles=[] if LOCAL else [matcher(s,(350,71,459,100)) for s in (274,630)]
-    self.m=[] if LOCAL else [matcher(sec,b)for sec,b in [(118,(465,16,516,34)),(142,(465,16,516,34)),(164,(465,16,516,34)),(240,(522,330,793,357)),(240,(322,16,380,34)),(274,(209,196,350,215)),(630,(389,382,466,404))]]
+    self.receipt_markers=(ref(274),ref(630))
+    self.receipt_titles=[matcher(s,(350,71,459,100)) for s in (274,630)]
+    self.m=[matcher(sec,b)for sec,b in [(118,(465,16,516,34)),(142,(465,16,516,34)),(164,(465,16,516,34)),(240,(522,330,793,357)),(240,(322,16,380,34)),(274,(209,196,350,215)),(630,(389,382,466,404))]]
     self.engine=RapidOCR(intra_op_num_threads=3,inter_op_num_threads=1,rec_batch_num=5)
     self.reset()
  def reset(self):
@@ -227,7 +227,7 @@ class Reader:
     self.n=self.n+1 if key==self.lastkey else 1;self.lastkey=key
     return self.n>=2
  def stage(self,im):
-    phase=screen.ocr_stage(im,self.engine) if LOCAL else screen.stage(im,self.m,self.receipt_titles)
+    phase=screen.stage(im,self.m,self.receipt_titles)
     if phase!='settle' and self.started and self.room and history_panel.mode(im):
         return 'history'
     return phase
@@ -755,7 +755,7 @@ class Reader:
         if not c.get('source'):continue
         self.record(c['id'],c.get('amount'),(c['source'],c['sourceRound']))
  def settlement(self,im):
-    mark_value=0 if LOCAL else tag(im,*self.receipt_markers)
+    mark_value=tag(im,*self.receipt_markers)
     self.audit.update(winner_marker=mark_value,receipt_floor=self.last_full)
     triple=read_fields(self,im,RC,ocr)
     if not triple:return

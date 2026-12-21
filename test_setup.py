@@ -1,5 +1,6 @@
 """Regression checks without game data, network or Windows."""
 
+import sys
 import json
 import tempfile
 import unittest
@@ -7,6 +8,7 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
+sys.path.insert(0,str(Path(__file__).resolve().parent/"app"))
 import local_data
 import setup_assets as setup
 
@@ -45,35 +47,38 @@ class Setup(unittest.TestCase):
                     setup.copy_pack(pack, base / "rejected")
 
     def test_phases(self):
-        import sys
-
-        sys.path.insert(0, str(Path(__file__).resolve().parent / "app"))
         import numpy as np
-        from recognition.local_stage import classify
+        from reader import Reader
+        from scan import ref
+        r=Reader()
+        for sec,phase in [(118,'buy'),(142,'pub'),(164,'lot'),(240,'bid'),(274,'settle'),(630,'settle')]:
+            self.assertEqual(r.stage(ref(sec)),phase)
+        self.assertEqual(r.stage(np.zeros_like(ref(118))),'idle')
 
-        def predict(frame, engine):
-            return classify(
-                frame,
-                engine,
-                lambda e, images: e.words if len(images) == 4 else [e.words[1]],
-                lambda a, box: None,
-            )
+    def test_expense(self):
+        import numpy as np
+        from recognition.livebid import ZERO
+        from recognition.screen import read_expense
+        im=np.zeros((480,852,3),np.uint8)
+        def fee(word=('本局投入0',.88),paid=False):
+            return read_expense(im,word,paid_seen=paid,phase='buy',user_zero=False,read=None,audit={})
+        self.assertIsNone(fee(('0',.99)))
+        for x,y in [(644,67),(650,72),(657,77)]:
+            im.fill(0)
+            im[y:y+21,x:x+67]=ZERO
+            self.assertEqual(fee(),0)
+            self.assertIsNone(fee(paid=True))
+            self.assertEqual(fee(('本局投入 6,000',.93)),6000)
+            im[y+6:y+14,x+45:x+49]=245
+            self.assertIsNone(fee())
 
-        from types import SimpleNamespace
-
-        for labels, expected in [
-            (("第1回合", "线索购买", "", ""), "buy"),
-            (("第3回合", "线索拍卖", "", ""), "lot"),
-            (("", "公共线索", "", ""), "idle"),
-            (("最终拍卖", "", "", ""), "bid"),
-            (("", "", "盲盒价值", "下一步"), "settle"),
-        ]:
-            frame = np.zeros((480, 852, 3), np.uint8)
-            for conf in (0.5, 0.99):
-                engine = SimpleNamespace(words=[(s, conf) for s in labels])
-                self.assertEqual(
-                    predict(frame, engine), expected if conf > 0.75 else "idle"
-                )
+    def test_grid_fallback(self):
+        import numpy as np
+        from recognition.legacy import board
+        from contour_v2 import decoder
+        with patch.object(decoder, "read", return_value=None):
+            result=board([np.zeros((480,852,3),np.uint8)])
+            self.assertEqual(result.engine,"legacy-v28")
 
     def test_default_pack(self):
         setup.verify_models()

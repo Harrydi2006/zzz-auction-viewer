@@ -153,7 +153,6 @@ logs/
 !/test_setup.py
 !/test_clue_skip.py
 !/app/icon_vectors.py
-!/app/recognition/local_stage.py
 !/runtime.ps1
 !/trained.sha256
 !/trained/contour_cuda.ptx
@@ -162,8 +161,10 @@ logs/
 !/trained/auction_cpu.dll
 !/trained/priors.json
 runtime/
-!/trained/categories.npz
-!/trained/roles.npz
+!/trained/regions.npz
+!/trained/cells.npz
+!/trained/edges.npz
+!/trained/vectors.npz
 !/VALIDATION.md
 !/packaging/launcher.go
 !/packaging/runtime_zip.py

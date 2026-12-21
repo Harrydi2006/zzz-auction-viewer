@@ -1,7 +1,6 @@
 """One-frame timing-independent OCR. Crop caches are owned by the session."""
 
 import numpy as np
-from profile_mode import LOCAL
 from scan import cv
 from recognition.livebid import unchanged, zero_fee
 from .legacy import crop, ocr
@@ -97,9 +96,6 @@ def read_expense(im, word, *, paid_seen, phase, user_zero, read, audit, maximum=
     if amount and amount % 100 == 0 and amount <= maximum and word[1] >= 0.72:
         audit["fee_source"] = "positive"
         return amount
-    if LOCAL and not paid_seen and word[1]>=.94 and word[0].strip() in ('0','已花费0','花费0','已投入0','投入0'):
-        audit["fee_source"]="ocr_zero"
-        return 0
     ok, score, glyph = zero_fee(im)
     audit.update(zero_field=score, zero_digit=glyph)
     if not paid_seen and amount in (None, 0) and ok:
@@ -120,8 +116,3 @@ def read_expense(im, word, *, paid_seen, phase, user_zero, read, audit, maximum=
         return 0
     audit["fee_source"] = "unknown"
     return None
-
-
-def ocr_stage(im,engine):
-    from recognition.local_stage import classify
-    return classify(im,engine,ocr,crop)

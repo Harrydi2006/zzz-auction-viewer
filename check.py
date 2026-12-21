@@ -58,8 +58,7 @@ def check():
             len(r.ocr(np.zeros((480, 852, 3), dtype=np.uint8), [(465, 16, 516, 34)]))
             == 1
         )
-    else:
-        test_templates(r, ref, board, refs)
+    test_templates(r, ref, board, refs)
     assert len(details.page()) > 1000
     print("Reader and panel OK")
     for room, rules in VENUES.items():
@@ -100,6 +99,10 @@ def test_templates(r, ref, board, refs):
         [118, 142, 164, 240, 274, 630], ["buy", "pub", "lot", "bid", "settle", "settle"]
     ):
         assert r.stage(ref(sec)) == phase
+    from recognition.livebid import ZERO, zero_fee
+    sample=ref(118).copy()
+    sample[72:93,650:717]=ZERO
+    assert zero_fee(sample)[0]
     board([ref(118)])
     assert len(refs()) == 355
     assert len(r.ocr(ref(118), [(465, 16, 516, 34)])) == 1

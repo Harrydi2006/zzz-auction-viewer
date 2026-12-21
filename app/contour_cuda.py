@@ -22,6 +22,28 @@ class CudaGrid:
         if os.name!='nt' or C.sizeof(PTR)!=8:raise OSError('Windows x64 required')
         code=path.read_bytes()
         if hashlib.sha256(code).hexdigest()!=PTX_HASH:raise ValueError('PTX checksum')
+        self.open_device()
+        try:
+            with self.bound():
+                self.call('cuModuleLoadData',C.byref(self.module),C.c_char_p(code))
+                self.kernel=self.function(b'grid_v2')
+                self.rim_kernel=self.function(b'rims')
+                self.symbol_kernel=self.function(b'symbols')
+                self.inputs=np.empty((2,300,360,3),np.uint8)
+                self.output=np.empty(2116,np.float32)
+                for i,buf in enumerate((self.inputs,packed(net,'x'),packed(net,'e'),self.output)):
+                    ptr=self.allocate(buf.nbytes)
+                    if i in (1,2):self.upload(ptr,buf)
+                self.scratch=self.allocate(120*676)
+                self.auxout=self.allocate(120*6*4)
+                self.table=self.allocate(485*384*4)
+                self.templates=self.labels=None
+        except Exception:
+            self.close()
+            raise
+
+    def open_device(self):
+        self.bytes=0
         self.api=C.WinDLL(str(Path(os.environ['SystemRoot'])/'System32'/'nvcuda.dll'))
         self.call('cuInit',0)
         dev=C.c_int()
@@ -37,25 +59,6 @@ class CudaGrid:
         self.rim_calls=self.symbol_calls=0
         self.rechecks=0
         self.call('cuDevicePrimaryCtxRetain',C.byref(self.ctx),dev)
-        try:
-            with self.bound():
-                self.call('cuModuleLoadData',C.byref(self.module),C.c_char_p(code))
-                self.kernel=self.function(b'grid_v2')
-                self.rim_kernel=self.function(b'rims')
-                self.symbol_kernel=self.function(b'symbols')
-                self.inputs=np.empty((2,300,360,3),np.uint8)
-                self.output=np.empty(2116,np.float32)
-                self.bytes=0
-                for i,buf in enumerate((self.inputs,packed(net,'x'),packed(net,'e'),self.output)):
-                    ptr=self.allocate(buf.nbytes)
-                    if i in (1,2):self.upload(ptr,buf)
-                self.scratch=self.allocate(120*676)
-                self.auxout=self.allocate(120*6*4)
-                self.table=self.allocate(485*384*4)
-                self.templates=self.labels=None
-        except Exception:
-            self.close()
-            raise
 
     def allocate(self,n):
         ptr=PTR()

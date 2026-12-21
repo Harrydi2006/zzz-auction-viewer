@@ -1,8 +1,7 @@
 from frames import *
 from board import source,training_image,predict
 from collections import Counter
-from contour_v2 import decoder,decode
-from profile_mode import LOCAL
+from contour_v2 import decoder
 TYPES=['战术装备','工业物资','珠宝饰品','音像文件','收藏纪念','日用服饰']
 def portrait(im,seat):
     y=[97,173,248,323][seat];return im[y-30:y+29,37:99]
@@ -23,10 +22,7 @@ def norm(z):
     z=z-z.mean(axis=-1,keepdims=True)
     return z/(np.linalg.norm(z,axis=-1,keepdims=True)+.001)
 def faces(im):
-    if LOCAL:
-        scores=[role_head @ vec(portrait(im,j)) for j in range(4)]
-    else:
-        scores=[data['faces']@vec(portrait(im,j))/data['faces'].shape[1]for j in range(4)]
+    scores=[data['faces']@vec(portrait(im,j))/data['faces'].shape[1]for j in range(4)]
     return [(IDS.get(int(v.argmax()),0) if v.max()>.73 else 0,round(float(v.max()),2),int(v.argmax()))for v in scores]
 def category(im,t):
     # Match only the small monochrome category glyph in the center.
@@ -34,7 +30,7 @@ def category(im,t):
     if a.std()<20:return
     patches=np.lib.stride_tricks.sliding_window_view(a,(22,22)).reshape(-1,484)
     q=(norm(patches)@iconbank.T).max(axis=0)
-    scores=[float(q[category_ids==j].max(initial=0)) for j in range(6)]
+    scores=[float(q[data['categories']==j].max(initial=0)) for j in range(6)]
     j=int(np.argmax(scores))
     if scores[j]>.82 and scores[j]-sorted(scores)[-2]>.045:return TYPES[j]
 def consistent_templates(bank,labels):
@@ -52,14 +48,7 @@ def consistent_templates(bank,labels):
     clean[rejected]=0
     return clean,tuple(np.flatnonzero(rejected))
 
-if LOCAL:
-    with np.load(HERE.parents[1]/"trained/roles.npz",allow_pickle=False) as learned:
-        role_head=learned["coefficients"]
-    with np.load(HERE.parents[1]/"trained/categories.npz",allow_pickle=False) as learned:
-        iconbank=learned['coef']
-        category_ids=learned['classes']
-elif data:
-    category_ids=data['categories']
+if data:
     iconbank,quarantined=consistent_templates(norm(data['stamps'].reshape(-1,484)),data['categories'])
     models=[dict(np.load(HERE.parent/'models'/f))for f in ('cells.npz','edges.npz')]
 def single_border(patch):
@@ -187,15 +176,12 @@ def board(images):
     weak=set()
     tiles=decoder.read(images[-1][105:405,118:478],weak)
     engine='contour-v2'
-    if LOCAL and tiles is None:
-        engine='geometry'
-        tiles=decode(None,images[-1][105:405,118:478])
-    elif tiles is None:
+    if tiles is None:
         engine='legacy-v28'
         tiles,_=predict(models,images)
         tiles=refine_cells(images[-1],tiles)
     batch=None
-    if not LOCAL and len(images)==1 and tiles and decoder.backend is not None and engine=='contour-v2':
+    if len(images)==1 and tiles and decoder.backend is not None and engine=='contour-v2':
         try:batch=glyph_batch(images[0],tiles)
         except Exception as exc:decoder.disable_cuda(exc)
     for i,t in enumerate(tiles):

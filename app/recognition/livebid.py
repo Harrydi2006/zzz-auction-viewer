@@ -36,12 +36,9 @@ def unchanged(now,old):
 # Zero is unusually easy to miss in whole-line OCR. Check the amount glyph
 # independently of the label. Reuse the packaged zero-field reference.
 from pathlib import Path
-from profile_mode import LOCAL
-if not LOCAL:
-    with np.load(Path(__file__).resolve().parents[1]/'models'/'regions.npz') as _data:
-        ZERO=_data['zero'].copy()
+with np.load(Path(__file__).resolve().parents[1]/'models'/'regions.npz') as _data:
+    ZERO=_data['zero'].copy()
 def zero_fee(im):
-    if LOCAL:return False,0.,0.
     region=im[67:98,644:724]
     _,score,_,(x,y)=cv.minMaxLoc(cv.matchTemplate(region,ZERO,cv.TM_CCOEFF_NORMED))
     match=region[y:y+21,x:x+67]
