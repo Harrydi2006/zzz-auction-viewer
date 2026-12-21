@@ -30,6 +30,7 @@ class Journal:
         self.pending=[]
         self.writer=None
         self.monitor=False;self.recorder=None
+        self.hardware=None;self.benchmark=None
         self.bid_tape=None
     def defer_finish(self,reason):
         """Transfer this match's handles to one serial writer. No reader or UI lock in the job."""
@@ -76,6 +77,18 @@ class Journal:
             self.file=(self.folder/(self.id+'.jsonl')).open('x',encoding='utf-8',buffering=1)
             self.write('start',id=self.id,date=date.isoformat(timespec='milliseconds'),schema=1,version=JOURNAL_VERSION,**identity())
         except OSError:self.failed=True
+        if not self.failed and os.name=="nt" and os.getenv("AUCTION_HARDWARE")!="0":
+            try:
+                from hardware import Monitor
+                from contour_v2 import decoder
+                self.hardware=Monitor(self.tick)
+                self.cuda_base=decoder.grid_cuda_calls
+                self.vision_state=None
+                if self.benchmark:self.write('benchmark',metrics=self.benchmark)
+                self.flush_hardware()
+            except Exception:
+                if self.hardware:self.hardware.stop.set()
+                self.hardware=None
         if self.monitor and not self.failed and os.name=="nt":
             try:
                 from perf_log import Recorder
@@ -210,6 +223,7 @@ class Journal:
                     and intfield(pip,1) and intfield(skips)):continue
             self.write('display',seq=seq,action=action,client_ms=client_ms,latency=delay,pip=bool(pip),skipped=skips)
     def frame(self,reader,out,im=None,detected=None):
+        if self.hardware:self.flush_hardware()
         self.seq+=1
         if not self.file:return
         stamp=round((time.monotonic()-self.tick)*1000)
@@ -307,7 +321,22 @@ class Journal:
             self.write('frame',seq=self.seq,t=stamp,ms=out['ms'],**changes)
             self.state=state;self.model=model;self.phase=phase
         except (AttributeError,TypeError,ValueError,OverflowError):self.failed=True
+    def flush_hardware(self,final=False):
+        from contour_v2 import decoder
+        from hardware import vision
+        for t,metrics in self.hardware.drain():
+            self.write('hardware',t=t,metrics=metrics)
+            self.vision_state=None
+        state=(decoder.backend is not None,decoder.cuda_error,decoder.grid_cuda_calls>self.cuda_base)
+        if final or state!=self.vision_state:
+            self.write('hardware',metrics=vision(decoder,self.cuda_base))
+            self.vision_state=state
+
     def stop_monitor(self):
+        if self.hardware:
+            self.hardware.stop.set()
+            self.flush_hardware(True)
+            self.hardware=None
         if self.recorder:
             self.recorder.stop.set()
             self.recorder=None

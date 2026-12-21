@@ -83,3 +83,41 @@ class PortableLog(unittest.TestCase):
 
 if __name__=='__main__':
     unittest.main()
+
+
+def test_hardware_privacy_and_replay(tmp_path,capsys):
+    from replay_diagnostic import analyze
+    path=tmp_path/'test.jsonl'
+    rows=[dict(event='start'),dict(event='hardware',t=20,metrics=dict(cpu='Intel Core i5',gpu='PRIVATE',
+          user='PRIVATE',appCpuPct=0,cpuPct=88,serial='PRIVATE')),
+          dict(event='hardware',t=25,metrics=dict(runtime='numpy-cpu',liveFallback=True,cudaCalls=3,fallback='runtime')),
+          dict(event='benchmark',metrics=dict(protocol='cpu-1',medianMs=120,samplesPerSec=100,effectivePerSec=5,path='PRIVATE')),
+          dict(event='frame',seq=1,t=101,ms=100,model={},state=dict(phase='buy',observed=dict(
+               sampling=dict(epoch=3,samplesPerSec=99,effectivePerSec=0,meanJobMs=51))))]
+    path.write_text(''.join(json.dumps(x)+'\n' for x in rows))
+    raw=export_match(path)
+    assert b'PRIVATE' not in raw
+    analyze(json.loads(raw),summary=True)
+    text=capsys.readouterr().out
+    assert '运行中回退' in text and '88% / 0%' in text and 'cpu-1' in text and '有效样本净增/秒 0' in text
+
+
+def test_hardware_rates_and_backend(monkeypatch):
+    from collections import Counter
+    from types import SimpleNamespace as NS
+    from box_stream import rates
+    from hardware import vision
+    import benchmark
+    d=NS(backend=NS(name='NVIDIA GeForce RTX 5070'),grid_cuda_calls=7,net=True,cuda_error=None)
+    assert not vision(d,7)['cudaUsed']
+    assert vision(d,4)['cudaCalls']==3
+    d.backend=None
+    d.cuda_error='cuInit 100'
+    monkeypatch.delenv('AUCTION_GRID_RUNTIME',raising=False)
+    assert vision(d)['fallback']=='no_device'
+    monkeypatch.setenv('AUCTION_GRID_RUNTIME','cpu')
+    assert vision(d)['fallback']=='forced_cpu'
+    routes=NS(selected=1,pools={1:NS(empirical=False)})
+    assert rates(Counter(candidates=20),Counter({('gain',1):5}),routes,2)==dict(samplesPerSec=10,effectivePerSec=2.5)
+    assert rates(Counter(),Counter(),routes,1)=={}
+    assert benchmark.run(NS(file=True))[1]==409

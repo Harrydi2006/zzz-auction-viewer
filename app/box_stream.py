@@ -223,6 +223,8 @@ def sample(job, seed, size, timing=None, *, compact=False):
                 pooled_price.reset(pooled)
         finally:
             if timing is not None:timing["infer"] = time.perf_counter()-start
+        if timing is not None and p and p.get("v") is not None:
+            timing["candidates"]=len(p["v"])
         if menu == "first" and supported(p):
             return p
         if not supported(p) or p.get("cellPrice") or ("source" not in p and p.get("solver") != "empirical"):
@@ -512,6 +514,19 @@ class Routes:
                                  merged=self.accepted[k],total=v.count,
                                  quotes=len(self.quotes.get(k,())))
                             for k,v in self.pools.items()])
+
+
+def rates(costs, merged_cpu, routes, seconds):
+    # Per evidence epoch. Candidate values can be correlated. ESS is net gain
+    # on the selected route, excluding peer contributions and reused pools.
+    if seconds<=0:return {}
+    out={}
+    if costs["candidates"]:
+        out["samplesPerSec"]=round(costs["candidates"]/seconds,2)
+    key=routes.selected
+    if key is not None and not routes.pools[key].empirical and ("gain",key) in merged_cpu:
+        out["effectivePerSec"]=round(max(0.,merged_cpu["gain",key])/seconds,2)
+    return out
 
 
 def cost_report(costs, merged_cpu, routes, running):
@@ -1070,7 +1085,7 @@ class Stream:
                                 completed=completed_count,batchBudget=size,
                                 priorityCard=priority,splitPairs=split_count,
                                 retired=retired,
-                                **routes.report(),
+                                **rates(costs,merged_cpu,routes,now-started), **routes.report(),
                                 meanJobMs=round(
                                     1000 * elapsed / max(1, completed_count)
                                 ),
@@ -1089,7 +1104,10 @@ class Stream:
                         schedule=mode, profile=self.schedule, completed=completed_count,
                         peer=dict(peer_stats(), completed=peer_done, supported=peer_hits),
                         elapsedMs=round(1000*(now-started)), batchBudget=size,
-                        inFlight=len(pending), rejected=failures)
+                        inFlight=len(pending), rejected=failures,
+                        costs=cost_report(costs,merged_cpu,routes,len(pending)),
+                        meanJobMs=round(1000*elapsed/completed_count) if completed_count else None,
+                        **rates(costs,merged_cpu,routes,now-started))
                     last_stats = now
                 if sig and generation==self.epoch.value and now-last_stats>=1:
                     # Even an epoch with no publication must be observable.
@@ -1098,7 +1116,7 @@ class Stream:
                         completed=completed_count,batchBudget=size,retired=retired,priorityCard=priority,splitPairs=split_count,
                         elapsedMs=round(1000*(now-started)),
                         meanJobMs=round(1000*elapsed/max(1,completed_count)),
-                        **routes.report())
+                        **rates(costs,merged_cpu,routes,now-started), **routes.report())
                     last_stats=now
         except Exception as exc:
             self.error = type(exc).__name__

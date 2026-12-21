@@ -50,6 +50,8 @@
 !/app/item_prior.py
 !/app/joint_shadow.py
 !/app/journal.py
+!/app/hardware.py
+!/app/benchmark.py
 !/app/learning_gate.py
 !/app/manifest.py
 !/app/market_log.py

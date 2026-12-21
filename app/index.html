@@ -222,8 +222,10 @@ summary:after{content:"";width:7px;height:7px;border:solid #eee;border-width:0 2
 <details id="logbook"><summary>对局日志</summary>
 <div class="toolbar"><select id="games" aria-label="按开始时间选择对局"></select><button id="reload">刷新</button>
 <button type="button" id="exportGame" disabled>导出本局诊断包</button></div>
-<small>只导出所选对局的线索、格盘数据、估值和耗时，不含截图或账号。文件保存在本机，不会上传。</small>
+<small>只导出所选对局的线索、格盘数据、估值、耗时、硬件型号和负载等诊断信息，不含截图或账号。文件保存在本机，不会上传。</small>
 <p id="exportStatus" role="status"></p>
+<button type="button" id="benchmark">运行算力测试</button>
+<small id="benchStatus" role="status">待机时用固定格盘和线索测试 CPU 估值，结果会记入本次启动后新开的对局。</small>
 <p id="gameSummary"></p><section id="gridTape" hidden>
 <div class="tapeHead"><h2>拍卖格盘回放</h2><span id="gridTotal"></span></div>
 <div class="tapeCols">
@@ -277,6 +279,18 @@ let exporting=false;
 function updateExport(){
  el('exportGame').disabled=exporting||!el('games').value
 }
+el('benchmark').onclick=async()=>{
+ const btn=el('benchmark'),status=el('benchStatus');
+ btn.disabled=true;
+ set(status,'正在测试单进程估值速度，进入对局会自动停止…');
+ try{
+  const res=await fetch('/benchmark',{method:'POST',headers:{'X-Viewer-Key':key},signal:AbortSignal.timeout(35000)});
+  if(!res.ok)throw Error(res.status===409?'请在对局和其他测试结束后重试。':'测试未完成，请稍后重试。');
+  const x=await res.json();
+  set(status,'CPU 单进程 · 每批中位数 '+x.medianMs+' ms · 每秒 '+x.samplesPerSec+' 个候选，约 '+x.effectivePerSec+' 个有效样本。仅记入本次启动后新开的对局。')
+ }catch(e){set(status,e.name==='TimeoutError'?'测试超时。':e.message)}
+ finally{btn.disabled=false}
+};
 el('exportGame').onclick=async()=>{
  const id=el('games').value;
  if(exporting||!id)return;

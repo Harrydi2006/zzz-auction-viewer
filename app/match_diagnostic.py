@@ -115,7 +115,7 @@ def clean_frame(row,s,m,index):
     sampling=a.get('sampling') or {}
     costs=sampling.get('costs') or {}
     stats={k:number(sampling.get(k)) for k in ('workers','completed','batchBudget','elapsedMs',
-                                               'meanJobMs','rejected','inFlight','layouts') if k in sampling}
+                                               'epoch','samplesPerSec','effectivePerSec','meanJobMs','rejected','inFlight','layouts') if k in sampling}
     stats.update({k:number(costs.get(k)) for k in ('inferMs','quoteMs','mergeMs','queueAndTransferMs','cpuMs') if k in costs})
     q=m.get('q')
     reason=s.get('issue') or a.get('unstable_grid') or m.get('reason')
@@ -154,6 +154,16 @@ def export_match(path,active=False):
                     if isinstance(v,str) and re.fullmatch(r'v?\d{1,5}(?:\.\d{1,5}){0,2}',v):
                         data['version']=v
                     data['build']=integer(row.get('build'),99999)
+                elif kind=='hardware':
+                    from hardware import sanitize
+                    t=integer(row.get('t'))
+                    metrics=sanitize(row.get('metrics'))
+                    if metrics and t is not None and len(data.get('hardware',()))<3600:
+                        data.setdefault('hardware',[]).append(dict(t=t,**metrics))
+                elif kind=='benchmark':
+                    from benchmark import clean
+                    result=clean(row.get('metrics'))
+                    if result:data['benchmark']=result
                 elif kind=='frame':
                     s=row.get('state',s)
                     m=row.get('model',m)

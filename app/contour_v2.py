@@ -163,6 +163,7 @@ class Decoder:
         self.used=False
         self.backend=None
         self.cuda_error=None
+        self.grid_cuda_calls=0
         try:
             net=weights(path)
             probe=np.zeros((300,360,3),np.uint8)
@@ -212,6 +213,7 @@ class Decoder:
             except (RuntimeError,AttributeError,OSError):pass
 
     def disable_cuda(self,exc):
+        self.cuda_failed_live=True
         self.cuda_error=self.diagnostic(exc)
         self.close()
 
@@ -240,6 +242,7 @@ class Decoder:
             if self.backend is not None:
                 try:
                     tiles=decode(self.net,crop,weak,self.backend)
+                    self.grid_cuda_calls+=1
                 except Exception as exc:
                     # Drop the failed backend once. Retry the original pixels,
                     # never the previous frame or a partially decoded result.

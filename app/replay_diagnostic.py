@@ -96,6 +96,62 @@ def show(x):
     return '未知' if x is None else str(x)
 
 
+def performance(data,targets):
+    from hardware import sanitize
+    from benchmark import clean
+    samples=[]
+    last=None
+    for row in objects(data.get('hardware'))[:3600]:
+        t=integer(row.get('t'))
+        if t is None:continue
+        x=sanitize(row)
+        if 'runtime' in x:last=x
+        elif x:samples.append((t,x))
+    if not samples:
+        print('没有当局硬件负载记录，无法判断原机资源情况。')
+    else:
+        info=samples[-1][1]
+        def get(k):return show(info.get(k))
+        print('原机',get('cpu'),get('physical'),'核',get('logical'),'线程，内存',get('ramMiB'),'MiB，',
+              get('gpu'),'显存',get('vramMiB'),'MiB')
+    if last:
+        reasons=dict(forced_cpu='指定使用 CPU',grid_model='格盘模型不可用',driver='驱动库不可用',
+                     no_device='无可用 CUDA 设备',driver_version='驱动不兼容',memory='显存分配失败',
+                     kernel='内核不兼容',self_test='自检失败',initialization='初始化失败',
+                     runtime='运行出错',not_initialized='未初始化')
+        print('格盘最终后端',last['runtime'],last.get('cudaDevice',''),
+              '本局成功 CUDA 解码',show(last.get('cudaCalls')),'次',
+              '运行中回退' if last.get('liveFallback') else '',reasons.get(last.get('fallback'),''),
+              f"错误码 {last['cudaCode']}" if 'cudaCode' in last else '')
+    bench=clean(data.get('benchmark'))
+    if bench:
+        print('对局前 CPU 单进程基准 cpu-1，每批中位数',bench['medianMs'],'ms，候选/秒',
+              bench['samplesPerSec'],'有效样本/秒',bench['effectivePerSec'])
+    visited=set()
+    for frame in targets:
+        if not frame or frame['seq'] in visited:continue
+        visited.add(frame['seq'])
+        stats=frame.get('sampling')
+        if isinstance(stats,dict) and 'samplesPerSec' in stats:
+            print('帧',frame['seq'],'CPU 估值进程数',show(number(stats.get('workers'))),
+                  '当前任务平均候选/秒',show(number(stats.get('samplesPerSec'))),
+                  '有效样本净增/秒',show(number(stats.get('effectivePerSec'))))
+        t=integer(frame.get('t'))
+        if t is None or not samples:continue
+        stamp,x=min(samples,key=lambda pair:abs(pair[0]-t))
+        if abs(stamp-t)>2500:
+            print('帧',frame['seq'],'附近没有负载记录')
+            continue
+        def v(k,unit='%'):return str(x[k])+unit if k in x else '未知'
+        print('帧',frame['seq'],f'附近（相差 {stamp-t:+d} ms）整机 / 助手 CPU',
+              v('cpuPct'),'/',v('appCpuPct'),'GPU 最忙引擎',v('gpuEnginePct'),'/',v('appGpuEnginePct'),
+              '可用内存',v('availableMiB',' MiB'),'助手工作集',v('appWorkingMiB',' MiB'),
+              '显存已用',v('usedVramMiB',' MiB'),'进程统计不完整' if x.get('partialProcessRead') else '')
+        if x.get('thermal'):print('GPU 报告温度限制')
+        if x.get('powerCap'):print('GPU 报告功耗限制')
+    if samples:print('负载约两秒采一次，可能漏掉短时峰值。估值主要使用 CPU，GPU 占用低不能说明识别失败。')
+
+
 def analyze(data,seq=None,summary=False):
     frames,inputs=data['frames'],data['inputs']
     def item(r):
@@ -134,6 +190,7 @@ def analyze(data,seq=None,summary=False):
     span,waiting=wait_span(frames)
     if waiting:
         print('连续等待估值最长的一段从',label(waiting),'开始，已观察到',span,'ms')
+    performance(data,[slow,high if jobs else None,waiting,next((r for r in frames if r["seq"]==seq),None)])
     if summary:
         return
     if seq is not None:

@@ -141,7 +141,10 @@ class Nvidia:
     def __init__(self):
         api = self.api = c.CDLL(os.path.join(os.environ['SystemRoot'],'System32','nvml.dll'))
         self.device = H()
-        if api.nvmlInit_v2() or api.nvmlDeviceGetHandleByIndex_v2(0,ref(self.device)):
+        if api.nvmlInit_v2():
+            raise OSError('NVML unavailable')
+        if api.nvmlDeviceGetHandleByIndex_v2(0,ref(self.device)):
+            api.nvmlShutdown()
             raise OSError('NVML unavailable')
 
     def read(self):

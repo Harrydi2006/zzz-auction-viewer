@@ -67,6 +67,10 @@ class Handler(BaseHTTPRequestHandler):
         self.connection.settimeout(3)
         data=self.rfile.read(n);last=time.monotonic()
         if self.path=='/ping':return self.send({'ok':True})
+        if self.path=='/benchmark':
+            import benchmark
+            result,status=benchmark.run(log)
+            return self.send(result,status=status)
         if self.path=='/grid':
             try:
                 game,sep,raw=data.decode('ascii').partition('/')

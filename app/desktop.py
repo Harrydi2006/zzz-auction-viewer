@@ -187,6 +187,16 @@ class Viewer:
                     client=box[2][2:] if box else None,frame=geometry.get('frame'),
                     frameError=bool(self.feed.current and self.feed.current.error),
                     profile=self.feed.profile,attempts=self.feed.attempts,failures=self.feed.failures)
+        log=self.rounds.log
+        monitor=log.hardware
+        if monitor:
+            from contour_v2 import decoder
+            from hardware import vision
+            report['gridBackend']=vision(decoder,log.cuda_base)
+            latest=monitor.latest
+            if latest:
+                t,metrics=latest
+                report['hardware']=dict(metrics,ageMs=max(0,round((time.monotonic()-monitor.tick)*1000)-t))
         if not save('connection.txt',report):
             from tkinter import messagebox
             messagebox.showerror('导出诊断失败','无法写入本地诊断文件，请检查磁盘空间和写入权限。')

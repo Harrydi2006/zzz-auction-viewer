@@ -48,7 +48,7 @@ class Panel:
                 if self.path!='/':return self.send({},status=404)
                 self.send(source,'text/html')
             def do_POST(self):
-                if self.path in ('/history','/review','/stock','/grid','/diagnostic'):return super().do_POST()
+                if self.path in ('/history','/review','/stock','/grid','/diagnostic','/benchmark'):return super().do_POST()
                 if (self.path!='/live' or self.headers.get('Host')!=start.HOST or
                     self.headers.get('Origin')!=start.URL or self.headers.get('X-Viewer-Key')!=start.token):
                     return self.send({},status=403)
