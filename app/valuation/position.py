@@ -1,10 +1,39 @@
 """Pre-bid position residual. Keep the sampled distribution and its interval intact."""
 
 from dataclasses import dataclass
+from functools import lru_cache
 
 import numpy as np
+from game_rules import ITEMS, WEALTHY
 
 M = 1e6
+CATALOGUE_SCHEMA = "catalogue-grade-v1"
+VISIBLE_SCHEMA = "visible-v1"
+
+
+@lru_cache(maxsize=256)
+def unique_grade(category, width, height):
+    """Use the observed orientation. Several items may still agree on grade."""
+    grades = {g for g, c, w, h, _ in ITEMS if (c, w, h) == (category, width, height)}
+    return next(iter(grades)) if len(grades) == 1 else None
+
+
+def complete_grades(tiles):
+    """Feature-only copy. Never turn inferred grades into OCR or solver facts."""
+    result = []
+    for t in tiles:
+        grade = None
+        if (
+            not t.get("q")
+            and t.get("c")
+            and t.get("w")
+            and t.get("h")
+            and not t.get("region")
+            and not t.get("dashed")
+        ):
+            grade = unique_grade(t["c"], t["w"], t["h"])
+        result.append(dict(t, q=grade) if grade else t)
+    return result
 
 
 def base_features(mean, quantiles, ts, closed, facts):
@@ -142,8 +171,13 @@ class Model:
     left: np.ndarray
     right: np.ndarray
     value: np.ndarray
+    schema: str = VISIBLE_SCHEMA
 
     def __post_init__(self):
+        if self.schema != VISIBLE_SCHEMA and not (
+            self.schema == CATALOGUE_SCHEMA and self.room == WEALTHY.name
+        ):
+            raise ValueError("incompatible position feature schema")
         size = self.value.size
         if (
             self.n <= 0
@@ -232,6 +266,7 @@ def load(data, prefix, room):
     return Model(
         room=room,
         n=int(data[key + "n"]),
+        schema=str(data[key + "schema"]) if key + "schema" in data else VISIBLE_SCHEMA,
         intercept=float(data[key + "intercept"]),
         split=int(data[key + "split"]),
         **{
@@ -338,13 +373,10 @@ def bid_hist(reader, info, post):
     ):
         return hist
     try:
-        x = vector(
-            hist["mean"],
-            info["q"],
-            [dict(t) for t in evidence.tiles],
-            evidence.closed,
-            evidence.facts,
-        )
+        tiles = [dict(t) for t in evidence.tiles]
+        if getattr(model, "schema", VISIBLE_SCHEMA) == CATALOGUE_SCHEMA:
+            tiles = complete_grades(tiles)
+        x = vector(hist["mean"], info["q"], tiles, evidence.closed, evidence.facts)
         # A pooled update may carry only draws, with the known floor on the original solve.
         floor = (reader.p or {}).get("floor", 0)
         target = max(model.estimate(x), int(floor))

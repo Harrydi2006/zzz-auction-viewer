@@ -169,6 +169,7 @@ runtime/
 !/trained/position_pressure.npz
 !/test_complete_reveals.py
 !/test_rush_resume.py
+!/test_catalogue_position.py
 !/test_candidate_tilt.py
 !/test_clue_review.py
 !/test_picture_review.py
