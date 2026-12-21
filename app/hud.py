@@ -29,6 +29,12 @@ def chart_view(x):
     return dict(x,hist=h['plot']) if h.get('plot') else x
 
 
+def show_bid_goal(x):
+    return (x.get('phase')=='bid' and bool(x.get('cap')) and bool(x.get('q'))
+            and x.get('mode') not in ('stop','done','wait','pass')
+            and not (x.get('archived') or x.get('partial') or x.get('subsetNote') or x.get('readOnly')))
+
+
 def chart_span(x):
     h=x.get('hist') or {}
     if x.get('phase')=='bid':return 290
@@ -476,11 +482,18 @@ class HUD(Paint):
             self.txt(17,114,note,12,AQUA,'bold',277)
             return
         if phase=='bid' and 'cap' in x:
-            self.tag('最高出价')
+            self.tag('出价上限')
             self.txt(119,58,wan(x['cap']) if x['cap'] else ('建议停手' if x.get('bidEdge') else '低于起拍价'),32,YELLOW,'bold',175,'l',True,.5,True)
             self.txt(17,89,'现价 '+wan(x.get('currentPrice')),15,WHITE,'bold',135)
             self.txt(294,89,'回本 '+pct(x.get('currentCover')),16,AQUA,'bold',134,'r')
-            self.txt(17,112,reason,12,ASH,'bold',276)
+            if show_bid_goal(x):
+                self.txt(17,112,'长期收益优先',12,ASH)
+                progress=x.get('progress')
+                if progress:
+                    state='采样稳定' if progress.get('stable') else '采样中'
+                    self.txt(294,112,state,12,ASH,'bold',110,'r')
+            else:
+                self.txt(17,112,x.get('subsetNote') or reason,12,ASH,'bold',276)
             return
         elif mode=='done' and rc.get('value') is not None:
             self.tag('本局结算')
@@ -751,6 +764,10 @@ class HUD(Paint):
         if floor:
             self.txt(325,51,'旧图仅参考',12,YELLOW,'bold',66)
             self.txt(325+span,51,'新下限 '+median_label(floor),12,WHITE,'bold',span-70,'r')
+        elif x.get('phase')=='bid' and not pending and not (x.get('cellPrice') or {}).get('exact'):
+            self.txt(325,51,'货值中位数',12,ASH,'bold',61)
+            amount=median_label(med)
+            self.txt(392,51,amount,14 if len(amount)>8 else 16,WHITE,'bold',73,'l',True,.5)
         else:
             self.txt(325,51,'旧值' if pending else '货值' if (x.get('cellPrice')or{}).get('exact') else stage,12.5,ASH)
             self.txt(356,51,median_label(med),14 if mapped else 16,WHITE,'bold',83 if mapped else 109,'l',True,.5)
@@ -833,13 +850,15 @@ class HUD(Paint):
 
     def expanded(self,x,note):
         if x.get('phase')=='bid' and x.get('q'):
+            if show_bid_goal(x) and (x.get('positionCalibration') or x.get('bidEdge') or x.get('rushSignal')):
+                self.txt(17,148,x.get('reason'),13,ASH,'bold',598)
             if x.get('currentPrice') and x.get('rivalJump') and not x.get('archived'):
                 self.txt(17,255,'若下一笔由对手加价',13,ASH)
                 for j,(label,prob) in enumerate(zip(('加 1 档','加 2 档','加 3 档及以上'),x['rivalJump'])):
                     left=17+j*203
                     self.txt(left,279,label,14,WHITE)
                     self.txt(left+180,279,pct(prob),17,AQUA,'bold',92,'r')
-            for j,(label,val) in enumerate(zip(('下界  P10','中位  P50','上界  P90'),(x['q'][0],x['q'][2],x['q'][3]))):
+            for j,(label,val) in enumerate(zip(('下界  P10','货值中位数  P50','上界  P90'),(x['q'][0],x['q'][2],x['q'][3]))):
                 l=14+j*203
                 self.well(l,165,l+198,234,7)
                 self.txt(l+12,181,label,12,ASH)
