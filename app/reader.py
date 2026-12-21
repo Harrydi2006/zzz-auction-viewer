@@ -39,7 +39,7 @@ from continuation import Continuation,describe
 from outcome import opener,Inventory
 from stock import Collection
 from item_fingerprint import Identity, PictureReview, locate
-from recognition.pictures import picture_count, outline_marks, picture_detail, largest_targets
+from recognition.pictures import picture_count, outline_marks, picture_detail, largest_targets, displayed_pictures
 from recognition.countdown import Countdown
 from clue_feedback import Feedback, outline_detail
 from settlement import read_fields,FinalValue
@@ -468,6 +468,13 @@ class Reader:
             entry['count']=len(marks)
         elif self.clue==15003 and not marks and not entry.get('pictureMarks'):
             marks=largest_targets(self.current)
+    if ART and verified and self.room:
+        full=receipt in self.book.entries and self.clue in CARDS and CARDS[self.clue]['args'][0]==4
+        visible=displayed_pictures(self.current,self.identity,self.audit.get('offers',()),
+                                   self.phase,full,self.audit)
+        if visible:
+            known={locate(t) for t in marks}
+            marks=marks+[t for t in visible if locate(t) not in known]
     if ART and verified and self.room and (marks or self.pictures.receipt):
         self.pictures.observe(self.identity,grid,now,self.current,receipt,marks,self.audit)
     items=self.reveal_info(self.current).get('reveal',{}).get('items',[]) if pulse and verified else ()
@@ -1104,6 +1111,10 @@ class Reader:
                     view['reason']=f'新增识别 {n} 件 · '+(desc or (f'本次揭示 {target} 件' if target else '已读轮廓')) if n else '核对中 · 已知标记可能重复'
             else:view['reason']='正在核对格盘上的新增信息'
         elif self.issue:view.update(title='公共线索 · 核对格盘',reason=self.issue)
+        elif self.audit.get('visible_pictures',{}).get('unread') and not self.issue:
+            view.update(title='公共线索 · 已翻牌',reason='卡名未读清 · 正在核对格盘图案')
+            if view.get('identified'):
+                view['reason']=f"卡名未读清 · 格盘已识别 {len(view['identified'])} 件物品"
         elif view.get('title')=='查看公共线索':view.update(title='公共线索 · 等待翻牌',reason='等待本轮公示翻牌')
     return view
  def display(self,raw):
