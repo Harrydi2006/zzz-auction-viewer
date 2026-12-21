@@ -116,7 +116,9 @@ def clean_frame(row,s,m,index):
     costs=sampling.get('costs') or {}
     stats={k:number(sampling.get(k)) for k in ('workers','completed','batchBudget','elapsedMs',
                                                'epoch','samplesPerSec','effectivePerSec','meanJobMs','rejected','inFlight','layouts') if k in sampling}
-    stats.update({k:number(costs.get(k)) for k in ('inferMs','quoteMs','mergeMs','queueAndTransferMs','cpuMs') if k in costs})
+    stats.update({k:number(costs.get(k)) for k in ('inferMs','quoteMs','mergeMs','queueAndTransferMs','cpuMs','gpuWeightCalls','nativeBatches') if k in costs})
+    gpu=choice(sampling.get('weightGpu'),('checking','ready','cuda','busy','cpu'))
+    if gpu:stats['weightGpu']=gpu
     q=m.get('q')
     reason=s.get('issue') or a.get('unstable_grid') or m.get('reason')
     return dict(seq=integer(row['seq']),t=integer(row.get('t')),ms=integer(row.get('ms')),

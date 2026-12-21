@@ -54,8 +54,8 @@ class Empirical:
         v, w = post["v"], post["w"].copy()
         take = w > 0
         vals, idx = np.unique(v[take], return_inverse=True)
-        factor = np.concatenate([self.scale @ self.kernel(self.v, vals[i:i+512])
-                                 for i in range(0, len(vals), 512)])
+        from .accelerator import factors
+        factor = factors(self,vals)
         w[take] *= factor[idx.ravel()]
         total = w.sum()
         if not np.isfinite(total) or total <= 0:

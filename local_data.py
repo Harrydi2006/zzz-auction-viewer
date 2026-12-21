@@ -165,6 +165,7 @@ def build(path, root):
         "models/contour_v2.npz",
         "models/now59a.npz",
         "models/contour_cuda.ptx",
+        "models/weight.ptx",
         "valuation/auction_cpu.dll",
     ):
         dest = root / "app" / n

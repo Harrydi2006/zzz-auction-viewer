@@ -937,7 +937,10 @@ class HUD(Paint):
             b=f"中位 {wan(old[2])} → {wan(new[2])}   80% 区间 {wan(old[0])}–{wan(old[3])} → {wan(new[0])}–{wan(new[3])}"
         self.txt(18,256,a,13.5,WHITE,'bold',595)
         self.txt(18,281,b,13,ASH,'bold',595)
-    def settings(self,prefs,active,opponent):
+    def settings(self,prefs,active,opponent,vision=None,manual=False):
+        if not manual:
+            from sampling_panel import settings
+            return settings(self,prefs,vision,manual=True)
         rows=[('小窗不透明度','alpha',[(75,'75%'),(90,'90%'),(100,'100%')]),
               ('角色识别','role',[('auto','自动'),('miyabi','星见雅'),('general','通用')]),
               ('下一轮概率','reach',[('auto','自动'),('50','50%'),('80','80%'),('95','95%')])]
@@ -951,9 +954,7 @@ class HUD(Paint):
         self.button(16,263,158,'clear','清空本局并重新识别','',False,27,True)
         self.button(408,263,105,'diagnose','导出诊断','',False,27)
         self.button(520,263,95,'prefs','完成','tick',True,27)
-        sound=prefs.get('sound',True)
-        self.button(181,263,88,'sound','提示音  '+('开' if sound else '关'),'',sound,27)
-        self.button(276,263,125,'preview','试听 · '+prefs.get('preview','选购'),'',False,27)
+        self.button(213,263,146,'sampling_options','返回采样设置','',False,27)
 
 def packing_label(g):
     if not g or 'knownA' not in g:return ''

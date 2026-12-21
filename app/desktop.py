@@ -38,10 +38,11 @@ if __name__ != '__mp_main__':
         raise
 
 def preferences():
-    defaults=dict(role='auto',reach='auto',reachVersion=2,alpha=90,paused=False,sound=True)
+    from adaptive import preferences as base_preferences
+    defaults=dict(base_preferences(NATIVE/'preferences.json'),role='auto',reach='auto',reachVersion=2)
     try:
         src=json.loads((NATIVE/'preferences.json').read_text(encoding='utf8'))
-        for k,allowed in dict(role=['auto','miyabi','general'],reach=['auto','50','80','95'],alpha=[75,90,100],paused=[True,False],sound=[True,False]).items():
+        for k,allowed in dict(role=['auto','miyabi','general'],reach=['auto','50','80','95']).items():
             if k=='reach' and src.get('reachVersion')!=2:continue
             if type(src.get(k))==type(defaults[k]) and src[k] in allowed:defaults[k]=src[k]
     except (OSError,ValueError,KeyError,TypeError):pass
@@ -57,8 +58,8 @@ class Analyzer:
         self.running=True;self.enabled=False;self.reset_at=0;self.reason='shutdown'
         self.rounds=Rounds(Reader(),folder,defer=True)
         self.rounds.log.monitor = os.getenv("AUCTION_PERF_LOG", "0") != "0"
-        from box_stream import Stream
-        self.stream=self.rounds.reader.stream=Stream()
+        from box_stream import desktop_stream
+        self.stream=self.rounds.reader.stream=desktop_stream(NATIVE)
         if os.getenv("AUCTION_PEER","0")!="0" and folder is None:
             self.stream.attach(NATIVE/"sampler-peer.json")
         self.price_wake=threading.Event()
@@ -161,7 +162,7 @@ class Viewer:
         value=dict(version=DISPLAY_VERSION,**identity(),state=state,pid=os.getpid(),target=bool(self.target),
                    capture=bool(self.feed.ctrl),active=self.rounds.active,match=self.rounds.match,
                    gridError=((self.latest.get('journal') or {}).get('grid') or {}).get('error'),
-                   sound=self.prefs['sound'],soundError=self.audio.error,vision=decoder.status(),
+                   sound=self.prefs['sound'],soundError=self.audio.error,vision=decoder.status(),sampling=self.worker.stream.hardware(),
                    market=(self.latest.get('marketInfo') or None),
                    update=self.pending,screen=[u.GetSystemMetrics(0),u.GetSystemMetrics(1)],
                    geometry=self.feed.geometry,stage=self.rounds.detected if self.feed.packet else None,
@@ -175,6 +176,7 @@ class Viewer:
             self.last_status=value
     def choose(self,k,v):
         self.prefs[k]=v;save('preferences.json',self.prefs)
+        if k in ('sampling','maximum'):self.worker.stream.set_policy(self.prefs)
         if k in ('role','reach'):self.worker.change(self.worker.enabled)
     def export_connection(self):
         # Build a separate report. status.json and the journal contain unrelated data.
@@ -187,6 +189,7 @@ class Viewer:
                     client=box[2][2:] if box else None,frame=geometry.get('frame'),
                     frameError=bool(self.feed.current and self.feed.current.error),
                     profile=self.feed.profile,attempts=self.feed.attempts,failures=self.feed.failures)
+        report['sampling']=self.worker.stream.hardware()
         log=self.rounds.log
         monitor=log.hardware
         if monitor:
@@ -223,6 +226,9 @@ class Viewer:
             if k=='opponent':self.set_opponent(v)
             elif self.prefs[k]!=v:self.choose(k,v)
             return
+        if key in ('manual_options','sampling_options'):
+            self.manual_options=key=='manual_options'
+            return
         if self.strip.menu and key in ('prefs','expand','clear'):
             self.strip.menu=None
             self.strip.expanded=self.strip.before if key!='expand' else False
@@ -252,6 +258,7 @@ class Viewer:
             if not self.panel:self.panel=Panel(self.rounds,self.detail_snapshot)
             self.panel.show(logs=key=='logs')
         if key=='prefs':
+            self.manual_options=False
             self.strip.before=self.strip.expanded
             self.strip.expanded=True
             self.strip.menu=(self.prefs.copy(),self.rounds.active,self.rounds.reader.remielle)
@@ -369,7 +376,8 @@ class Viewer:
                 loc=(x+(w-W)//2 if box else x+w-W,y,W,H,s)
             if self.strip.menu:
                 preview=LABELS[tuple(NOTES)[self.demo%len(NOTES)]]
-                self.strip.menu=(dict(self.prefs,preview=preview),self.rounds.active,self.rounds.reader.remielle)
+                self.strip.menu=(dict(self.prefs,preview=preview,hardware=self.worker.stream.hardware()),
+                                 self.rounds.active,self.rounds.reader.remielle,decoder.status(),self.manual_options)
             self.strip.place(loc,work,bool(box) or viewing or now<self.force_until,self.prefs['alpha'])
             if compact:
                 label=('助手 · 已暂停' if self.prefs['paused'] else '等待《绝区零》' if not self.target else

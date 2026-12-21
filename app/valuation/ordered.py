@@ -26,6 +26,10 @@ ORIGINS = tuple(
 )
 
 
+class SearchExhausted(ValueError):
+    """The proposal ran out of states or samples, not a proof of contradiction."""
+
+
 def normalize(x):
     total = x.sum()
     if not np.isfinite(total) or total <= 0:
@@ -66,7 +70,7 @@ class Completions:
         @lru_cache(None)
         def solve(free):
             if solve.cache_info().currsize > 100000:
-                raise ValueError("空洞组合过多，等待更多轮廓")
+                raise SearchExhausted("空洞组合过多，等待更多轮廓")
             first = (free & -free).bit_length() - 1
             if not free or first >= self.end:
                 return stop
@@ -325,5 +329,5 @@ def plan(
         paths.append(chosen)
         weights.append(weight * layout.occupancy_weight(used))
     if not paths:
-        raise ValueError("没有与轮廓兼容的摆法")
+        raise SearchExhausted("没有与轮廓兼容的摆法")
     return paths, weights, minimum

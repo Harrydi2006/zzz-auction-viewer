@@ -37,6 +37,10 @@ def partition(rest, reach, areas, count, path, mass, rng):
     Marginal feasibility bounds are safe even for overlapping options.
     A collision that survives the bounds is rejected, never relaxed.
     """
+    # Price pivots may have consumed every item. With no remaining
+    # rectangles the loop cannot reject a nonzero residual grade area.
+    if not rest and any(areas.values()):
+        return 0.0
     pending = areas.copy()
     slots = len(rest)
     for opts, pos, denom, area in rest:

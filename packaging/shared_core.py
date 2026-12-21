@@ -1,0 +1,104 @@
+"""Export only reviewed code and binaries from the viewer's canonical Git tree."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+
+ROOT = Path(__file__).resolve().parents[1]
+LOCK = "packaging/shared_core.json"
+GROUPS = ("app/valuation/", "app/recognition/", "rust/")
+FIXED = """adaptive box_stream contour_cuda contour_v2 game_rules grid_geometry infer
+perf_log sampling_panel worker_schedule""".split()
+MAP = {f"app/{name}.py": f"app/{name}.py" for name in FIXED}
+MAP.update({"app/valuation/auction_cpu.dll": "trained/auction_cpu.dll",
+            "app/whole/vectors.npz": "trained/vectors.npz",
+            "tests/test_adaptive.py": "test_adaptive.py",
+            "tests/test_layout_recovery.py": "test_layout_recovery.py",
+            "cuda/contour.cu": "cuda/contour.cu"})
+for name in ("weight.ptx", "contour_cuda.ptx", "contour_v2.npz", "cells.npz",
+             "edges.npz", "regions.npz", "items23.npz", "fingerprints.npz",
+             "s_catalog.npz", "z_catalog.npz", "z_poses.npz"):
+    MAP["app/models/"+name] = "trained/"+name
+
+
+def git(root, *args):
+    return subprocess.check_output(["git", "-C", str(root), *args])
+
+
+def source():
+    if os.getenv("AUCTION_CORE_REPO"):
+        return Path(os.environ["AUCTION_CORE_REPO"])
+    common = git(ROOT, "rev-parse", "--path-format=absolute", "--git-common-dir").decode().strip()
+    path = Path(common).parents[2] / "auction-lab"
+    return path if (path / ".git").exists() else None
+
+
+def grouped(name):
+    return ((name.startswith(GROUPS[:2]) and name.endswith(".py"))
+            or (name.startswith("rust/") and name.endswith(".rs")))
+
+
+def export(repo, ref):
+    revision = git(repo, "rev-parse", "--verify", ref+"^{commit}").decode().strip()
+    tree = revision+":apps/viewer"
+    names = git(repo, "ls-tree", "-r", "--name-only", tree).decode().splitlines()
+    mapping = dict(MAP)
+    mapping.update((n,n) for n in names if grouped(n))
+    return {dst:git(repo, "show", tree+"/"+src) for src,dst in mapping.items()}
+
+
+def hashes(files):
+    return {k:hashlib.sha256(v).hexdigest() for k,v in files.items()}
+
+
+def verify(read, names, repo=None, ref="main"):
+    expected = json.loads(read(LOCK))
+    required = set(MAP.values()) | {n for n in names if grouped(n)}
+    if set(expected) != required:
+        raise ValueError(f"Shared file inventory changed: {sorted(required ^ set(expected))}")
+    actual = hashes({n:read(n) for n in required})
+    for baseline in [expected] + ([hashes(export(repo, ref))] if repo else []):
+        changed = [n for n in actual.keys() | baseline.keys() if actual.get(n)!=baseline.get(n)]
+        if changed:
+            raise ValueError(f"Shared core mismatch, run packaging/shared_core.py --sync: {sorted(changed)}")
+    if b"desktop_stream(NATIVE)" not in read("app/desktop.py"):
+        raise ValueError("Missing shared desktop stream entry")
+    print("Shared core verified:",len(actual),"files", "(upstream)" if repo else "(snapshot)")
+
+
+def sync(repo, ref):
+    if not repo:
+        raise ValueError("Specify --repo for sync")
+    files = export(repo, ref)
+    tracked = set(git(ROOT,"ls-files").decode().splitlines())
+    extra = {n for n in tracked if grouped(n)} - files.keys()
+    if extra:
+        raise ValueError(f"Review removed upstream modules before syncing: {sorted(extra)}")
+    for name in files:
+        if (ROOT/name).resolve()!=ROOT/name:
+            raise ValueError(name)
+    for name,data in files.items():
+        (ROOT/name).write_bytes(data)
+    (ROOT/LOCK).write_text(json.dumps(hashes(files),sort_keys=True,indent=2)+"\n")
+    for filename in ("assets.sha256","trained.sha256"):
+        path = ROOT/filename
+        table = {n:h for h,n in (line.split("  ") for line in path.read_text().splitlines())}
+        for src,dst in MAP.items():
+            if dst.startswith("trained/"):
+                table[src if filename.startswith("assets") else dst] = hashlib.sha256(files[dst]).hexdigest()
+        path.write_text("".join(f"{h}  {n}\n" for n,h in sorted(table.items())))
+
+
+if __name__ == "__main__":
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--repo",type=Path)
+    parser.add_argument("--ref",default="main")
+    parser.add_argument("--sync",action="store_true")
+    args=parser.parse_args()
+    repo=args.repo or source()
+    if args.sync:
+        sync(repo,args.ref)
+    names=[p.relative_to(ROOT).as_posix() for d in GROUPS for p in (ROOT/d).rglob("*") if p.is_file()]
+    verify(lambda n:(ROOT/n).read_bytes(),names,repo,args.ref)

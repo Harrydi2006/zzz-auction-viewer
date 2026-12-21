@@ -154,7 +154,10 @@ _floor = _boost = None
 _fast = 0
 
 
-def init_worker(generation, plan=None, floor=None, boost=None, fast=0):
+def init_worker(generation, plan=None, floor=None, boost=None, fast=0, shared=None):
+    if shared:
+        from valuation.accelerator import connect
+        connect(shared)
     global _floor, _boost, _fast
     _floor, _boost, _fast = floor, boost, 0
     global epoch, _plan
@@ -175,6 +178,10 @@ def init_worker(generation, plan=None, floor=None, boost=None, fast=0):
 def timed_sample(job, seed, size):
     """One receipt per worker completion, including unsuccessful estimates."""
     started, cpu = time.perf_counter(), time.process_time()
+    # Worker processes handle one job at a time. Count results actually consumed,
+    # independently of the GPU service readiness and optional DLL availability.
+    from valuation import accelerator, placement
+    gpu, native = accelerator.gpu_calls, placement.native_batches
     timing = {}
     boosted = bool(_fast and _boost.value and _plan and not _plan[2].value)
     if boosted:
@@ -187,6 +194,8 @@ def timed_sample(job, seed, size):
     finally:
         if boosted and _plan and not configure("split", _plan[0][1]):
             _plan[2].value = 1
+    timing.update(gpuWeightCalls=accelerator.gpu_calls-gpu,
+                  nativeBatches=placement.native_batches-native)
     timing.update(worker=time.perf_counter()-started, cpu=time.process_time()-cpu, fastJobs=int(boosted))
     return result, timing
 
@@ -218,6 +227,11 @@ def sample(job, seed, size, timing=None, *, compact=False):
                 # item-resolved calibrated copy, not a price-only marginal.
                 pooled_scene = getattr(evidence, "scene", "") and menu not in ("first", "recover")
                 opts = {"for_pool": True} if pooled_scene else {}
+                if getattr(evidence, "confirmed", False) and hasattr(bank, "layout"):
+                    # Stream jobs keep their exact sample budget. A failed
+                    # confirmed pass may retry that budget on the physical route.
+                    bank = copy(bank)
+                    bank.stream_retry = True
                 p = evidence.estimate(bank, values, model, size, seed=seed, recover=False, **opts)
             finally:
                 pooled_price.reset(pooled)
@@ -536,15 +550,21 @@ def cost_report(costs, merged_cpu, routes, running):
     if routes.selected is not None and costs["cpu"] > 0:
         gain = float(merged_cpu["gain",routes.selected])
         out.update(workerEssGain=round(gain,2),essPerCpuSecond=round(gain/costs["cpu"],2))
-    out.update(inFlight=running, carriedJobs=costs["carriedJobs"], fastJobs=costs["fastJobs"],
+    out.update(gpuWeightCalls=costs["gpuWeightCalls"], nativeBatches=costs["nativeBatches"],
+               inFlight=running, carriedJobs=costs["carriedJobs"], fastJobs=costs["fastJobs"],
                selectedCpuMs=round(merged_cpu[routes.selected]*1000, 2))
     return out
+
+
+def desktop_stream(native):
+    from adaptive import preferences
+    return Stream(profile_path=native/"sampling.json", prefs=preferences(native/"preferences.json"))
 
 
 class Stream:
     """One owner thread. Never wait for a process on the recognition path."""
 
-    def __init__(self, workers=None, *, schedule=None):
+    def __init__(self, workers=None, *, schedule=None, profile_path=None, prefs=None):
         from worker_schedule import Capacity, available, topology
 
         self.ctx = mp.get_context("spawn")
@@ -553,13 +573,14 @@ class Stream:
         self.boost = self.ctx.RawValue("i", 0)
         self.floor = self.ctx.RawValue("q", 0)
         self.fast = 0
-        # Start on the measured E-core profile. Only two workers are
-        # eligible for temporary promotion, never the viewer or the game.
-        self.schedule = schedule or (
-            "efficient"
-            if os.environ.get("AUCTION_SAMPLER", "efficient") == "efficient"
-            else "baseline"
-        )
+        self.gpu=None
+        self.adaptive=None
+        self.schedule=schedule or os.getenv("AUCTION_SAMPLER","adaptive" if os.name=="nt" else "baseline")
+        if self.schedule=="adaptive" and workers is None:
+            from adaptive import Adaptive,detect
+            self.adaptive=Adaptive(detect(),profile_path)
+            self.set_policy(prefs or {})
+            workers=self.adaptive.device.maximum
         self.cool_until = 0.0
         self.next_check = 0.0
         cpus = (
@@ -568,7 +589,11 @@ class Stream:
             else None
         )
         self.last_spike = None
-        if cpus and available():
+        if self.adaptive:
+            mask=self.adaptive.device.mask
+            if mask:
+                self.plan=((mask,mask,0),self.ctx.Value("i",0),self.ctx.RawValue("i",0))
+        elif cpus and available():
             if self.schedule == "efficient":
                 # Two physical P cores at most. Do not expand the worker pool.
                 if os.getenv("AUCTION_BORROW", "1") == "1":
@@ -581,7 +606,7 @@ class Stream:
             workers = 12 if self.schedule == "efficient" else 16
         else:
             self.schedule = "baseline"
-        self.workers = min(workers or 8, max(1, (os.cpu_count() or 2) - 2))
+        self.workers = workers if self.adaptive else min(workers or 8, max(1, (os.cpu_count() or 2) - 2))
         self.target = self.workers
         self.bidding = False
         self.slow = 0
@@ -600,6 +625,18 @@ class Stream:
             target=self.loop, daemon=True, name="box-sampler"
         )
         self.thread.start()
+
+    def set_policy(self,prefs):
+        if self.adaptive:
+            self.adaptive.set_policy(prefs.get("sampling","balanced"),prefs.get("maximum",self.adaptive.device.maximum))
+
+    def hardware(self):
+        a=self.adaptive
+        return dict(maximum=self.workers,limit=a.policy[1] if a else self.workers,
+            current=a.current if a and self.request else 0,
+            gpu=self.gpu.status() if self.gpu else 'cpu',
+            physical=a.device.physical if a else None,logical=a.device.logical if a else os.cpu_count(),
+            efficient=a.device.efficient if a else None)
 
     def reset(self):
         self.match += 1
@@ -625,7 +662,7 @@ class Stream:
         # CPU preemption, queue delays, consecutive stalls and final bids
         # retain the original wall-clock protections.
         spike = seconds if self.bidding else seconds - min(.12, recognition_cpu)
-        if self.plan and spike > (0.115 if self.bidding else 0.140):
+        if (self.plan or self.adaptive) and spike > (0.115 if self.bidding else 0.140):
             if self.last_spike and now - self.last_spike < 2.0:
                 self.cool_until = now + 1.0
                 if hasattr(self,"boost"):self.boost.value = 0
@@ -635,7 +672,7 @@ class Stream:
         if now - self.changed < (0.4 if self.bidding else 0.7):
             return
         if self.slow >= 2:
-            if self.plan:
+            if self.plan or self.adaptive:
                 self.cool_until = now + 2
                 self.target = min(self.target, 8)
             self.target = max(1, self.target // 2)
@@ -767,7 +804,7 @@ class Stream:
             )
             self.wake.set()
         if self.stats and self.stats[0] == self.epoch.value:
-            reader.audit["sampling"] = self.stats[1]
+            reader.audit["sampling"] = dict(self.stats[1], weightGpu=self.hardware()["gpu"])
         if self.error:
             reader.audit["stream_error"] = self.error
 
@@ -779,11 +816,17 @@ class Stream:
         self.wake.set()
 
     def loop(self):
+        if self.adaptive and os.name=="nt" and os.getenv("AUCTION_GRID_RUNTIME","").lower()!="cpu" and os.getenv("AUCTION_WEIGHT_GPU","1")!="0":
+            try:
+                from valuation.accelerator import Service
+                self.gpu=Service(self.ctx,self.workers)
+            except (OSError,RuntimeError,MemoryError,ValueError,ImportError):
+                self.gpu=None
         pool = ProcessPoolExecutor(
             self.workers,
             mp_context=self.ctx,
             initializer=init_worker,
-            initargs=(self.epoch,self.plan,self.floor,self.boost,self.fast),
+            initargs=(self.epoch,self.plan,self.floor,self.boost,self.fast,self.gpu.shared if self.gpu else None),
         )
         pending = {}
         current = mix = None
@@ -796,7 +839,7 @@ class Stream:
         def target_depth():
             # Prequeue only behind a healthy, fully occupied local pool.
             # Never borrow a local slot for network I/O or expand bid concurrency.
-            if (capacity==self.workers and not bid and mode in ("probe","steady")
+            if (not self.adaptive and capacity==self.workers and not bid and mode in ("probe","steady")
                 and self.peer and self.peer_enabled and remote.total() and self.target>=capacity):
                 return capacity+2
             return capacity
@@ -904,7 +947,7 @@ class Stream:
                 )
                 mode = "fallback" if self.plan else "baseline"
                 if (
-                    self.plan
+                    self.plan and not self.adaptive
                     and not self.plan[2].value
                     and time.monotonic() >= self.next_check
                 ):
@@ -913,7 +956,15 @@ class Stream:
                     self.next_check = time.monotonic() + 3.0
                     if not available():
                         self.plan[2].value = 1
-                if self.plan and not self.plan[2].value:
+                if self.adaptive:
+                    now=time.monotonic()
+                    if self.gpu and now<self.cool_until:
+                        self.gpu.pause.value=max(self.gpu.pause.value,self.cool_until)
+                    capacity=self.adaptive.budget(generation,bid,routes.selected,
+                        routes.accepted[routes.selected]-remote[routes.selected],
+                        merged_cpu["gain",routes.selected],now,self.target,now<self.cool_until)
+                    mode=self.adaptive.phase
+                elif self.plan and not self.plan[2].value:
                     now = time.monotonic()
                     if self.schedule == "split":
                         capacity = min(self.target, 8 if bid else 16)
@@ -1122,3 +1173,4 @@ class Stream:
             self.error = type(exc).__name__
         finally:
             pool.shutdown(wait=True, cancel_futures=True)
+            if self.gpu:self.gpu.close()

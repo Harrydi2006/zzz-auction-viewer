@@ -21,10 +21,12 @@ def venue_data(room):
         raise ValueError("先验数据批次与版本不一致")
     ids = None
     if room == PUBLIC.name:
-        base=json.loads((P.parent/"trained/priors.json").read_text(encoding="utf8"))["rooms"][room]
-        freq=np.asarray(base['freq'])
-        totals=np.asarray(base['gross'])
-        occupancy=tuple(base['occupancy'])
+        with np.load(P/"low.npz", allow_pickle=False) as seed:
+            if str(seed["cut"]) != CURRENT_FROM:
+                raise ValueError("大众场先验日期不符")
+            freq=seed["freq"]
+            totals=seed["gross"]
+            occupancy=tuple(seed["occupancy"])
     elif room in (NEWCOMER, WEALTHY.name):
         filename = "newcomer.json" if room == NEWCOMER else "wealthy.json"
         data=json.loads((P/"valuation"/filename).read_text(encoding="utf8"))
@@ -32,13 +34,14 @@ def venue_data(room):
             raise ValueError(room+"先验日期或场次不符")
         rows = np.array(data["jointRows"],int)
         if data.get("trained"):
-            stats=json.loads((P.parent/"trained/priors.json").read_text(encoding="utf8"))["rooms"][room]
-            freq=np.array(stats["freq"])
+            stats = fitted_room(room)
+            freq = np.array(stats["freq"])
         else:
             freq = Catalogue(rows).weight
         totals = rows[:, 6]
         occupancy = (float(rows[:, 5].mean()), max(1.0, float(rows[:, 5].std())))
-        if data.get("trained"):occupancy=tuple(stats["occupancy"])
+        if data.get("trained"):
+            occupancy = tuple(stats["occupancy"])
         ids = None
     else:
         raise ValueError("未配置该场次的估值先验")
@@ -120,3 +123,21 @@ class Catalogue:
 @lru_cache(1)
 def wealthy_rows():
     return np.array(json.loads((P/"valuation/wealthy.json").read_text(encoding="utf8"))["jointRows"],int)
+
+
+@lru_cache(3)
+def fitted_room(room):
+    return json.loads((P.parent/"trained/priors.json").read_text(encoding="utf8"))["rooms"][room]
+
+
+@lru_cache(1)
+def wide_kernel():
+    data = json.loads((P/"valuation/wealthy.json").read_text(encoding="utf8"))
+    if data.get("trained"):
+        model = fitted_room(WEALTHY.name)["wideKernel"]
+        hist = np.asarray(model["hist"])
+        return hist[:, :3], hist[:, 4], hist[:, 3] * 50000, model["maxValue"], model["width"]
+    ref = wealthy_rows()
+    values = ref[:, 6]
+    width = max(250000.0, 1.06 * values.std() * len(ref) ** (-0.2))
+    return ref, 1, values, values.max(), width

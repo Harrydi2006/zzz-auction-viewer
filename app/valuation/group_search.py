@@ -116,6 +116,10 @@ def residual(scope, fixed, pool, rate, count, paid, rng, cap, exact=None):
 
 
 def place(tiles, marks, free, ids, rng):
+    from .placement import place as native_place
+    if type(rng) is Random:
+        result=native_place(tiles,marks,free,ids,rng)
+        if result is not None:return result
     at = np.full(ids.shape, -1, np.int16)
     at[:, : len(tiles)] = [t["x"] + 12 * t["y"] for t in tiles]
     accepted = []

@@ -592,10 +592,15 @@ def draw(scope, slots, ids, at, assigned, weights, rng, rep=12, fixed=False, *, 
         if budget < 0:
             raise Limit
         bits = 0
-        for d, *_ in options[spec][1]:
-            if d > max_goal or n == 0 and d:
-                continue
-            bits |= reachable(rest[spec], n - int(n > 0 and d > 0)) << d
+        positive = None
+        tail = rest[spec]
+        for d,pr,codes,dist in options[spec][1]:
+            if d==0:
+                bits |= reachable(tail,n)
+            elif n and d<=max_goal:
+                if positive is None:
+                    positive=reachable(tail,n-1 if n>0 else n)
+                bits |= positive << d
         return bits & cap
 
     # Keep the same exact recurrence, shared by every layout with this
@@ -695,14 +700,23 @@ def draw(scope, slots, ids, at, assigned, weights, rng, rep=12, fixed=False, *, 
                         # Integrate the small residuals exactly. A change in
                         # proposal is corrected by norm/suffix below.
                         exact = n <= (4 if compressed else 7)
-                        for d, prior, codes, dist in bucket:
-                            if d > s or not n and d:
+                        positive = None
+                        for d,prior,codes,dist in bucket:
+                            if d>s or (not n and d):
                                 continue
-                            count = n - int(d > 0)
-                            if (reachable(tail, count) >> (s - d)) & 1:
-                                suffix = weight(tail, count, s - d) if exact else 1.0
-                                norm += prior * suffix
-                                opts.append((norm, count, s - d, codes, dist, suffix))
+                            if d:
+                                count=n-1
+                                if positive is None:
+                                    positive=reachable(tail,count)
+                                bits=positive
+                            else:
+                                count=n
+                                bits=reachable(tail,count)
+                            residual=s-d
+                            if (bits >> residual) & 1:
+                                suffix=weight(tail,count,residual) if exact else 1.0
+                                norm+=prior*suffix
+                                opts.append((norm,count,residual,codes,dist,suffix))
                         t = u[1 + 2 * j] * norm
                         for end, n, s, codes, dist, suffix in opts:
                             if t < end:

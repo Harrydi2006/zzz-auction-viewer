@@ -12,6 +12,7 @@ from game_rules import GRADES
 from grid_geometry import FULL, W
 
 from .counts import CountPrior
+from .ordered import SearchExhausted
 
 
 def wide(
@@ -85,7 +86,7 @@ def wide(
             if len(paths) == n:
                 break
     if not paths:
-        raise ValueError("没有与轮廓兼容的摆法")
+        raise SearchExhausted("没有与轮廓兼容的摆法")
     return paths, [1.0 / len(paths)] * len(paths), minimum
 
 
@@ -96,25 +97,9 @@ def calibrate(post, tiles, closed):
     import numpy as np
 
     from .posterior import quantiles
-    from .venue import wealthy_rows
+    from .venue import wide_kernel
 
-    from profile_mode import LOCAL
-    if LOCAL:
-        from shadow_density import fitted
-        from game_rules import WEALTHY
-        model = fitted(WEALTHY.name)["wideKernel"]
-        hist = np.asarray(model["hist"])
-        ref = hist[:, :3]
-        multiplicity = hist[:, 4]
-        source_values = hist[:, 3] * 50000
-        upper = model["maxValue"]
-        width = model["width"]
-    else:
-        ref = wealthy_rows()
-        multiplicity = 1
-        source_values = ref[:, 6]
-        upper = source_values.max()
-        width = max(250000.0, 1.06 * source_values.std() * len(ref) ** (-0.2))
+    ref, multiplicity, source_values, upper, width = wide_kernel()
     d = len(closed)
     counts = np.array([sum(t.get("q") == g for t in tiles) for g in closed])
     delta = np.sqrt(ref[:, :d] + 0.375) - np.sqrt(counts + 0.375)

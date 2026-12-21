@@ -1,6 +1,6 @@
 """A pricing request contains only evidence visible at the current stage."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from game_rules import PUBLIC
 from selection_evidence import Reveal, complete_groups, grade_sample
@@ -141,6 +141,44 @@ class Evidence:
         return plain
 
     def _estimate(self, bank, values, opponents, samples, seed, recover):
+        # The fast confirmed path can exhaust its DP or return too few
+        # independent layouts. Change the proposal only, never the evidence,
+        # the ESS gate, or the outer cancellation deadline.
+        if not (
+            self.confirmed
+            and self.closed in ("CB", "CBA")
+            and getattr(bank, "room", PUBLIC.name) != PUBLIC.name
+            and hasattr(bank, "layout")
+            and (recover or getattr(bank, "stream_retry", False))
+        ):
+            return self._solve(bank, values, opponents, samples, seed, recover)
+        from .ordered import SearchExhausted
+        from .work import checkpoint
+
+        failure = None
+        primary = None
+        try:
+            primary = self._solve(bank, values, opponents, samples, seed, recover)
+        except SearchExhausted as error:
+            failure = error
+        if supported(primary):
+            return primary
+        checkpoint()
+        try:
+            alternative = replace(self, confirmed=False)._solve(
+                bank, values, opponents, samples, seed, recover
+            )
+        except ValueError:
+            alternative = None
+        if supported(alternative) and alternative.get("ordered"):
+            from .layout_check import packed
+            if packed(alternative):
+                return dict(alternative, layoutRecovery=str(failure) if failure else "low_support")
+        if failure is not None:
+            raise failure
+        return primary
+
+    def _solve(self, bank, values, opponents, samples, seed, recover):
         from .cell_price import amounts, marginal
 
         numeric = None

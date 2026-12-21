@@ -136,6 +136,10 @@ def performance(data,targets):
             print('帧',frame['seq'],'CPU 估值进程数',show(number(stats.get('workers'))),
                   '当前任务平均候选/秒',show(number(stats.get('samplesPerSec'))),
                   '有效样本净增/秒',show(number(stats.get('effectivePerSec'))))
+        if isinstance(stats,dict) and 'gpuWeightCalls' in stats:
+            print('当前任务已采用 GPU 加权',show(integer(stats.get('gpuWeightCalls'))),'次，原生摆放',
+                  show(integer(stats.get('nativeBatches'))),'批，估值服务',
+                  show(choice(stats.get('weightGpu'),('checking','ready','cuda','busy','cpu'))))
         t=integer(frame.get('t'))
         if t is None or not samples:continue
         stamp,x=min(samples,key=lambda pair:abs(pair[0]-t))

@@ -3,6 +3,7 @@ import json,time,threading
 import numpy as np
 from journal import Journal
 from diagnostics import Diagnostics
+from adaptive import preferences
 
 def belongs(title,cls,exe):
     # Ignore similarly named browser pages, launchers, overlays and recorders.

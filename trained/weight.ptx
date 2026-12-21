@@ -1,0 +1,24 @@
+.version 7.0
+.target sm_75
+.address_size 64
+// One thread per candidate, preserving historical order. Integer prices in units of 50.
+.visible .entry weight(.param .u64 hist,.param .u64 scale,.param .u64 cand,
+ .param .u64 lut,.param .u32 m,.param .u32 n,.param .u32 cap,.param .u64 out)
+{
+ .reg .b32 r<18>; .reg .b64 d<18>; .reg .pred p<4>; .reg .f64 f<4>;
+ ld.param.u32 r0,[m]; ld.param.u32 r1,[n]; ld.param.u32 r2,[cap];
+ mov.u32 r3,%ctaid.x; mov.u32 r4,%tid.x; mad.lo.u32 r5,r3,128,r4;
+ setp.ge.u32 p0,r5,r1; @p0 ret;
+ ld.param.u64 d0,[hist]; ld.param.u64 d1,[scale]; ld.param.u64 d2,[cand];
+ ld.param.u64 d3,[lut]; ld.param.u64 d4,[out];
+ mul.wide.u32 d5,r5,4; add.u64 d6,d2,d5; ld.global.s32 r6,[d6];
+ mov.u32 r7,0; mov.f64 f0,0d0000000000000000;
+loop:
+ ld.global.s32 r8,[d0]; ld.global.f64 f1,[d1];
+ sub.s32 r9,r6,r8; abs.s32 r10,r9; min.u32 r11,r10,r2;
+ mul.wide.u32 d7,r11,8; add.u64 d8,d3,d7; ld.global.f64 f2,[d8];
+ fma.rn.f64 f0,f1,f2,f0;
+ add.u64 d0,d0,4; add.u64 d1,d1,8; add.u32 r7,r7,1;
+ setp.lt.u32 p1,r7,r0; @p1 bra loop;
+ mul.wide.u32 d9,r5,8; add.u64 d10,d4,d9; st.global.f64 [d10],f0; ret;
+}

@@ -196,3 +196,17 @@ runtime/
 !/app/match_diagnostic.py
 !/app/replay_diagnostic.py
 !/test_match_diagnostic.py
+!/app/adaptive.py
+!/app/sampling_panel.py
+!/app/valuation/accelerator.py
+!/app/valuation/placement.py
+!/app/valuation/layout_check.py
+!/rust/particles.rs
+!/rust/placement.rs
+!/rust/sampling.rs
+!/trained/weight.ptx
+!/packaging/shared_core.py
+!/packaging/shared_core.json
+!/test_adaptive.py
+!/test_layout_recovery.py
+!/test_shared.py

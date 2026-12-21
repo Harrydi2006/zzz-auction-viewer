@@ -21,6 +21,9 @@ with tempfile.TemporaryDirectory() as tmp:
         check=True,
     )
     with zipfile.ZipFile(stage / "viewer.zip", "a") as z:
+        sys.path.insert(0,str(root/"packaging"))
+        import shared_core
+        shared_core.verify(z.read, z.namelist(), shared_core.source())
         assert not any(
             "PRIVATE" in n or n.endswith((".sqlite3", ".jsonl", ".env"))
             for n in z.namelist()

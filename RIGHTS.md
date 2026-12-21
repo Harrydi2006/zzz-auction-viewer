@@ -27,7 +27,7 @@
 
 ## 运行资源与依赖
 
-默认版资源见 trained.sha256。原版 23 项资源见 assets.sha256。dev-147 端测包另含内部 v144 的 regions.npz（游戏录像的固定界面局部及零币字形）、vectors.npz（头像描述与品类模板）、cells.npz 和 edges.npz（格盘备用模型）。固定界面参考取自 BV1nmkXzgEvE 等研究素材。游戏内容及录像权利归各自权利人，尚未确认上述材料的公开再分发许可。原生 CPU 和 CUDA 的对应源码位于 rust 与 cuda。离线 EXE 包含解释器与依赖，见[随附声明](packaging/README.md)。源码版由安装器从包索引安装。依赖许可可查 [NumPy](https://pypi.org/project/numpy/)、[OpenCV](https://pypi.org/project/opencv-python/)、[RapidOCR](https://pypi.org/project/rapidocr-onnxruntime/)、[ONNX Runtime](https://pypi.org/project/onnxruntime/)、[Windows Capture](https://pypi.org/project/windows-capture/) 和 [Pillow](https://pypi.org/project/pillow/)。若改为捆绑依赖，需另核查轮子、OCR 模型、传递依赖和随附声明。
+默认版资源见 trained.sha256。完整安装资源见 assets.sha256。dev-147 端测包另含内部 v144 的 regions.npz（游戏录像的固定界面局部及零币字形）、vectors.npz（头像描述与品类模板）、cells.npz 和 edges.npz（格盘备用模型）。固定界面参考取自 BV1nmkXzgEvE 等研究素材。游戏内容及录像权利归各自权利人，尚未确认上述材料的公开再分发许可。原生 CPU 和 CUDA 的对应源码位于 rust 与 cuda，估值权重内核为 trained/weight.ptx。离线 EXE 包含解释器与依赖，见[随附声明](packaging/README.md)。源码版由安装器从包索引安装。依赖许可可查 [NumPy](https://pypi.org/project/numpy/)、[OpenCV](https://pypi.org/project/opencv-python/)、[RapidOCR](https://pypi.org/project/rapidocr-onnxruntime/)、[ONNX Runtime](https://pypi.org/project/onnxruntime/)、[Windows Capture](https://pypi.org/project/windows-capture/) 和 [Pillow](https://pypi.org/project/pillow/)。若改为捆绑依赖，需另核查轮子、OCR 模型、传递依赖和随附声明。
 
 ## 代码许可范围
 
