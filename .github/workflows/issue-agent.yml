@@ -26,7 +26,7 @@ jobs:
       - name: Start isolated inference service
         run: |
           docker run -d --name model -p 127.0.0.1:11434:11434 ollama/ollama@sha256:2c9595c555fd70a28363489ac03bd5bf9e7c5bdf2890373c3a830ffd7252ce6d
-          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:11434/
+          curl -fsS --retry 10 --retry-all-errors --retry-delay 1 http://127.0.0.1:11434/
           curl -fsS http://127.0.0.1:11434/api/pull -d '{"model":"qwen3:4b-instruct","stream":false}' | jq -e '.status == "success"'
           curl -fsS http://127.0.0.1:11434/api/tags | jq -e '.models[0].digest == "0edcdef34593eac1aa2be9c7d06c432dcf81945adca5eca2f27662c18f168ba0"'
       - id: agent
