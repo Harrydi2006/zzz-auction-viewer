@@ -1,4 +1,5 @@
-name: Issue triage agent
+name: Issue triage preview
+run-name: Triage preview ${{ github.event.issue.number || github.run_id }}
 on:
   workflow_dispatch:
   issues:
@@ -11,14 +12,12 @@ jobs:
     if: >-
       github.repository == 'LH0310/zzz-auction-viewer' &&
       (github.event_name == 'workflow_dispatch' ||
-      (vars.ISSUE_AGENT_ENABLED == 'true' && github.event.issue.user.type == 'User'
+      (github.event.issue.user.type == 'User'
       && github.event.issue.author_association != 'OWNER'))
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
       contents: read
-    outputs:
-      fields: ${{ steps.agent.outputs.fields }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -31,21 +30,3 @@ jobs:
           curl -fsS http://127.0.0.1:11434/api/tags | jq -e '.models[0].digest == "0edcdef34593eac1aa2be9c7d06c432dcf81945adca5eca2f27662c18f168ba0"'
       - id: agent
         run: python3 .github/triage/agent.py
-  reply:
-    needs: assess
-    if: >-
-      github.event_name == 'issues' && vars.ISSUE_AGENT_ENABLED == 'true' &&
-      needs.assess.outputs.fields && needs.assess.outputs.fields != '[]'
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    permissions:
-      contents: read
-      issues: write
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-        with:
-          persist-credentials: false
-      - run: python3 .github/triage/reply.py
-        env:
-          GH_TOKEN: ${{ github.token }}
-          FIELDS: ${{ needs.assess.outputs.fields }}

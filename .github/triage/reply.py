@@ -1,8 +1,5 @@
 """Only approved field names can cross the boundary into a public reply."""
-import json
-import os
-from pathlib import Path
-from urllib.request import Request, urlopen
+import sys
 
 FIELDS = {
     "version": "助手版本号",
@@ -22,30 +19,10 @@ def render(keys):
     if not all(isinstance(k, str) and k in FIELDS for k in keys):
         return None
     items = "\n".join("- " + FIELDS[k] for k in dict.fromkeys(keys))
-    return ("### 待补充信息 · AI 自动回复\n\n请补充以下信息，已提供的项目可跳过。\n\n"
+    return ("### 待补充信息 · AI 辅助分诊\n\n请补充以下信息，已提供的项目可跳过。\n\n"
             + items + "\n\n**隐私提示**　本页公开可见，请勿上传原始日志、整局诊断包、"
             "截图、账号信息或完整路径。")
 
 
-def publish():
-    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-    if event.get("action") != "opened" or os.environ["GITHUB_EVENT_NAME"] != "issues":
-        return
-    issue = event["issue"]
-    body = render(json.loads(os.environ["FIELDS"]))
-    if not body or issue["user"]["type"] != "User":
-        return
-    url = f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/issues/{int(issue['number'])}"
-    headers = {"Authorization": "Bearer " + os.environ["GH_TOKEN"], "Content-Type": "application/json"}
-    with urlopen(Request(url, headers=headers), timeout=20) as response:
-        current = json.load(response)
-    if (current["state"] != "open" or current["locked"] or current["comments"]
-            or any(current[k] != issue[k] for k in ("title", "body", "updated_at"))):
-        return
-    data = json.dumps({"body": body}).encode()
-    with urlopen(Request(url + "/comments", data=data, headers=headers), timeout=20) as response:
-        print("Comment", json.load(response)["id"])
-
-
 if __name__ == "__main__":
-    publish()
+    print(render(sys.argv[1:]) or "无需追问")
