@@ -1,9 +1,10 @@
 """Interpret empty grade and category reveals from the board and numeric clues."""
 
+import cv2 as cv
 import numpy as np
 
 from game_rules import CARDS, GRADES
-from recognition.contours import Progressive, geometry
+from recognition.contours import ColourGap, Progressive, colours, geometry
 
 
 def group_presence(facts, axis, number):
@@ -45,6 +46,26 @@ def visible_grid(grid):
     return True
 
 
+def possible_grade(grid, grades, solid):
+    """Weak colour can veto a zero vote, never establish an item or price."""
+    # Sample the same cell interiors as panels(), at half resolution.
+    hsv = cv.cvtColor(grid[::2, ::2], cv.COLOR_BGR2HSV)
+    cells = hsv.reshape(10, 15, 12, 15, 3).transpose(0, 2, 1, 3, 4)
+    # Reuse the normal hue and coverage checks on a private HSV buffer.
+    # Boost only plausible coloured pixels, leaving the actual scan untouched.
+    faint = (cells[..., 1] >= 40) & (cells[..., 2] >= 12)
+    cells[..., 1:][faint] = 255
+    for t in solid:
+        # Artwork on known items cannot be a separate hidden footprint.
+        x, y = t["x"], t["y"]
+        cells[y:y+t["h"], x:x+t["w"]] = 0
+    try:
+        masks = colours(cells[:, :, 2:13, 2:13], grades)
+    except ColourGap:
+        return True
+    return any(mask.any() for mask in masks.values())
+
+
 class ProgressiveGrades(Progressive):
     def __init__(self):
         super().__init__()
@@ -62,7 +83,7 @@ class ProgressiveGrades(Progressive):
         if self.closed == "CBA"[:epoch[1]] and {t["q"] for t in self.saved}.issuperset(self.closed):
             return
         if visible_grid(grid):
-            self.frame = (epoch, now, previous)
+            self.frame = (epoch, now, previous, grid)
 
     def observe_tiles(self, solid, r, facts, other, *args, **kwargs):
         frame, self.frame = self.frame, None
@@ -75,18 +96,20 @@ class ProgressiveGrades(Progressive):
         if not missing or any(t.get("q") in missing for items in (other, self.confirmed) for t in items):
             return facts
         zeros = {}
-        pending = False
+        uncertain = set()
         for grade in missing:
             index = GRADES.index(grade)
             present = group_presence(facts, 2, index + 1)
             if present:
                 return facts
             zeros[8202 + index] = 0
-            if present is None and grade not in self.closed:
-                pending = True
+            if present is None:
+                uncertain.add(grade)
 
-        if pending:
-            epoch, now, previous = frame
+        epoch, now, previous, grid = frame
+        if uncertain and possible_grade(grid, uncertain, solid):
+            return facts
+        if uncertain.difference(self.closed):
             key = (epoch, geometry(solid), geometry(other), tuple(sorted(facts.items())))
             start, count = now, 1
             if previous and previous[0] == key and 0 < now - previous[2] <= 1.:

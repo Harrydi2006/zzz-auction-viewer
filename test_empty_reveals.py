@@ -275,3 +275,43 @@ def test_whole_group_feedback_distinguishes_unknown_from_zero():
     assert missing_outline(CARDS[3001], [], {}, "C") == ("已知信息", "C 级 0 件")
     assert missing_outline(CARDS[3005], [], {8001: "S"}, "") == ("已知信息", "Z 级 0 件")
     assert missing_outline(CARDS[3005], [], {8206: 1}, "")[0] == "未读到对应轮廓"
+
+
+def dim_board(hue, value=57, saturation=180):
+    im = board()
+    colour = np.uint8([[[hue, saturation, value]]])
+    im[107:133, 120:146] = cv.cvtColor(colour, cv.COLOR_HSV2BGR)[0, 0]
+    return im
+
+
+def test_faint_grade_cannot_certify_zero():
+    for rd, hue in enumerate((70, 108, 138), 1):
+        r = reader()
+        im = dim_board(hue)
+        settle(r, im, rd)
+        assert r.issue and "CBA"[rd - 1] not in r.skill.closed
+        assert not r.skill.empty_vote and not r.facts
+        if rd == 1:
+            assert not r.update(im).get("q")
+            # At the normal threshold the actual footprint must still count.
+            settle(r, dim_board(hue, 58), rd, 3.)
+            assert r.skill.closed == "C" and len(r.current) == 1
+            assert r.current[0]["q"] == "C"
+
+
+def test_faint_grade_breaks_votes_but_respects_independent_zero():
+    r = reader()
+    for now in (0., .3, .6):
+        scan(r, board(), 1, now)
+    scan(r, dim_board(70, 40), 1, .9)
+    assert not r.skill.empty_vote
+    scan(r, board(), 1, 1.1)
+    assert r.issue and not r.skill.closed
+    settle(r, board(), 1, 1.4)
+    assert r.skill.closed == "C" and not r.current
+
+    r = reader()
+    r.facts = {8301: 0}
+    scan(r, dim_board(70), 1, 0.)
+    assert r.skill.closed == "C" and not r.current
+    assert r.facts == {8301: 0}
